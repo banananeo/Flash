@@ -101,6 +101,49 @@ function fullSessionLabel(code, fallback) {
   return map[code] || fallback || code;
 }
 
+const TEAM_COLOURS = {
+  mercedes: '27F4D2',
+  ferrari: 'E8002D',
+  mclaren: 'FF8000',
+  red_bull: '3671C6',
+  williams: '64C4FF',
+  aston_martin: '229971',
+  alpine: 'FF87BC',
+  haas: 'B6BABD',
+  audi: 'A6A6A6',
+  rb: '6692FF',
+  cadillac: 'D4AF37',
+};
+
+const SPONSOR_PREFIX_RE =
+  /^(?:Formula\s*1\s+)?(?:Qatar Airways|Heineken(?:\s+Silver)?|Aramco|Gulf Air|STC|Crypto\.com|Lenovo|MSC Cruises|Pirelli|Mo[eë]t\s*&\s*Chandon|AWS|Tag Heuer|Singapore Airlines|Etihad Airways|Rolex|Louis Vuitton)\s+/i;
+
+function colourForManufacturer(teamName = '', fallbackHex = '') {
+  const n = String(teamName || '').toLowerCase();
+  if (n.includes('mercedes')) return TEAM_COLOURS.mercedes;
+  if (n.includes('ferrari')) return TEAM_COLOURS.ferrari;
+  if (n.includes('mclaren')) return TEAM_COLOURS.mclaren;
+  if (n.includes('racing bulls') || n === 'rb' || n.includes('rb f1') || n.includes('visa cash')) {
+    return TEAM_COLOURS.rb;
+  }
+  if (n.includes('red bull')) return TEAM_COLOURS.red_bull;
+  if (n.includes('williams')) return TEAM_COLOURS.williams;
+  if (n.includes('aston')) return TEAM_COLOURS.aston_martin;
+  if (n.includes('alpine')) return TEAM_COLOURS.alpine;
+  if (n.includes('haas')) return TEAM_COLOURS.haas;
+  if (n.includes('audi') || n.includes('sauber') || n.includes('kick')) return TEAM_COLOURS.audi;
+  if (n.includes('cadillac') || n.includes('andretti')) return TEAM_COLOURS.cadillac;
+  const clean = String(fallbackHex || '').replace(/^#/, '').toUpperCase();
+  if (/^[0-9A-F]{6}$/.test(clean) && clean !== 'FFFFFF') return clean;
+  return '64748B';
+}
+
+function fmtFiniteFixed(val, digits = 1) {
+  if (val == null || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num.toFixed(digits) : null;
+}
+
 function normalizeEspnEvent(ev) {
   const abbr = ev?.competitionType?.abbreviation || ev?.competitionTypeAbbreviation || '';
   const text = ev?.competitionType?.text || '';
@@ -108,7 +151,9 @@ function normalizeEspnEvent(ev) {
   const rawState = String(ev?.status || ev?.fullStatus?.type?.state || 'pre').toLowerCase();
   const status = rawState === 'in' ? 'live' : rawState === 'post' ? 'finished' : 'upcoming';
 
-  const competitors = Array.isArray(ev?.competitors) ? ev.competitors : [];
+  // Never treat pre-session entry lists as active/completed session classifications
+  const competitors =
+    status === 'upcoming' ? [] : Array.isArray(ev?.competitors) ? ev.competitors : [];
   const drivers = competitors
     .map((c, idx) => {
       const place = Number(c?.place) || Number(c?.order) || idx + 1;
@@ -116,20 +161,30 @@ function normalizeEspnEvent(ev) {
       const fullName = c?.displayName || c?.name || 'Driver';
       const last = c?.lastName || fullName.split(' ').slice(-1)[0] || '';
       const acro = String(last).slice(0, 3).toUpperCase();
+      const team = c?.vehicle?.manufacturer || '';
+      const rawBehind = String(c?.behindTime || '').trim();
+      const gapDisplay =
+        rawBehind && /^[+-]?\d/.test(rawBehind) && !/[a-z]/i.test(rawBehind)
+          ? `${rawBehind}s`
+          : rawBehind ||
+            (Number(c?.behindLaps) > 0
+              ? `+${c.behindLaps} ${Number(c.behindLaps) === 1 ? 'Lap' : 'Laps'}`
+              : '');
+      const rawStatusText = String(c?.status?.displayValue || '').trim();
       return {
         pos: place,
         num,
         name: fullName,
         acro,
-        team: c?.vehicle?.manufacturer || '',
-        colour: String(c?.vehicle?.teamColor || '64748B').replace(/^#/, ''),
+        team,
+        colour: colourForManufacturer(team, c?.vehicle?.teamColor),
         headshot: c?.headshot || '',
         flag: c?.logo || '',
         bestLapDisplay: c?.time || '',
         bestLapSec: null,
-        gapDisplay: '',
+        gapDisplay,
         laps: Number(c?.laps) || Number(c?.status?.period) || 0,
-        statusText: c?.status?.displayValue || '',
+        statusText: rawStatusText === 'Classified' ? '' : rawStatusText,
         s1: '',
         s2: '',
         s3: '',
@@ -149,7 +204,7 @@ function normalizeEspnEvent(ev) {
     status,
     statusDetail: ev?.fullStatus?.type?.detail || '',
     date: ev?.date || '',
-    meetingName: ev?.name || '',
+    meetingName: String(ev?.name || '').replace(SPONSOR_PREFIX_RE, '').trim(),
     location: ev?.location || '',
     drivers,
   };
@@ -294,31 +349,81 @@ export async function fetchF1Telemetry({ sessionCode = '', force = false } = {})
   // Choose which session to inspect:
   // explicit sessionCode -> currently live session -> latest finished session with data -> first session
   const requestedCode = safeCode;
+  const explicitHit = requestedCode ? sessions.find((s) => s.code === requestedCode) || null : null;
+
+  // If user requested a non-existent session for this weekend (e.g. SQ on a standard weekend)
+  // or a session that has not started yet, return an empty upcoming payload immediately
+  // instead of falling back to 'latest' and leaking an earlier session's laps/drivers.
+  if ((requestedCode && !explicitHit) || explicitHit?.status === 'upcoming') {
+    const upCode = explicitHit?.code || requestedCode;
+    const rawCountry = openMeeting?.country_name || '';
+    const upcomingResult = {
+      telemetryClosed: false,
+      raceEndTime: Number.isFinite(resolvedRaceEndMs) ? new Date(resolvedRaceEndMs).toISOString() : null,
+      meetingName:
+        openMeeting?.meeting_name ||
+        activeEspnEvents[0]?.meetingName ||
+        'Grand Prix Weekend',
+      officialName:
+        openMeeting?.meeting_official_name ||
+        openMeeting?.meeting_name ||
+        activeEspnEvents[0]?.meetingName ||
+        'Grand Prix Weekend',
+      location: openMeeting?.location || activeEspnEvents[0]?.location || '',
+      country: rawCountry === 'United Arab Emirates' ? 'UAE' : rawCountry,
+      sessions,
+      activeSession: {
+        code: upCode,
+        name: explicitHit?.name || fullSessionLabel(upCode, ''),
+        status: 'upcoming',
+        date: explicitHit?.date || '',
+        sessionKey: explicitHit?.sessionKey || null,
+        hasOpenTelemetry: false,
+        source: 'schedule',
+      },
+      weather: null,
+      drivers: [],
+      raceControl: [],
+      teamRadio: [],
+    };
+    setBoundedCache(cacheKey, { ts: Date.now(), data: upcomingResult });
+    return upcomingResult;
+  }
+
   const activeSessionMeta =
-    sessions.find((s) => s.code === requestedCode) ||
+    explicitHit ||
     sessions.find((s) => s.status === 'live') ||
     [...sessions].reverse().find((s) => s.status === 'finished' || s.hasEspnDrivers) ||
     sessions[0] ||
     null;
 
-  const activeCode = activeSessionMeta?.code || 'FP2';
+  const activeCode = activeSessionMeta?.code || 'FP1';
   const espnActive = activeEspnEvents.find((e) => e.code === activeCode) || null;
   const openActive = openByCode.get(activeCode) || null;
-  const targetSessionKey = openActive?.session_key || 'latest';
+  const targetSessionKey = openActive?.session_key || null;
 
-  // 2) Fetch OpenF1 telemetry streams in two paced 3-req waves within Vercel's 10s budget
-  if (needMeetingMeta) await sleep(650);
-  const [openDrivers, openLaps, openStints] = await Promise.all([
-    fetchJsonSafe(`${OPENF1_BASE}/drivers?session_key=${targetSessionKey}`, 3500, 0),
-    fetchJsonSafe(`${OPENF1_BASE}/laps?session_key=${targetSessionKey}`, 4000, 0),
-    fetchJsonSafe(`${OPENF1_BASE}/stints?session_key=${targetSessionKey}`, 3500, 0),
-  ]);
-  await sleep(650);
-  const [openWeather, openRaceControl, openRadio] = await Promise.all([
-    fetchJsonSafe(`${OPENF1_BASE}/weather?session_key=${targetSessionKey}`, 3000, 0),
-    fetchJsonSafe(`${OPENF1_BASE}/race_control?session_key=${targetSessionKey}`, 3500, 0),
-    fetchJsonSafe(`${OPENF1_BASE}/team_radio?session_key=${targetSessionKey}`, 3000, 0),
-  ]);
+  // 2) Fetch OpenF1 telemetry streams only when a matching OpenF1 session_key exists
+  let openDrivers = null;
+  let openLaps = null;
+  let openStints = null;
+  let openWeather = null;
+  let openRaceControl = null;
+  let openRadio = null;
+
+  if (targetSessionKey != null) {
+    if (needMeetingMeta) await sleep(350);
+    [openDrivers, openLaps, openStints] = await Promise.all([
+      fetchJsonSafe(`${OPENF1_BASE}/drivers?session_key=${targetSessionKey}`, 3500, 0),
+      fetchJsonSafe(`${OPENF1_BASE}/laps?session_key=${targetSessionKey}`, 4000, 0),
+      fetchJsonSafe(`${OPENF1_BASE}/stints?session_key=${targetSessionKey}`, 3500, 0),
+    ]);
+    await sleep(350);
+    [openWeather, openRaceControl, openRadio] = await Promise.all([
+      fetchJsonSafe(`${OPENF1_BASE}/weather?session_key=${targetSessionKey}`, 3000, 0),
+      fetchJsonSafe(`${OPENF1_BASE}/race_control?session_key=${targetSessionKey}`, 3500, 0),
+      fetchJsonSafe(`${OPENF1_BASE}/team_radio?session_key=${targetSessionKey}`, 3000, 0),
+    ]);
+  }
 
   const driverMetaByNum = new Map();
   for (const d of Array.isArray(openDrivers) ? openDrivers : []) {
@@ -478,30 +583,38 @@ export async function fetchF1Telemetry({ sessionCode = '', force = false } = {})
     drivers = raw.map((d, i) => ({ ...d, pos: i + 1 }));
   }
 
-  // Compute gaps to P1 when bestLapSec is available
-  const leaderBest = drivers.find((d) => d.bestLapSec != null)?.bestLapSec ?? null;
-  if (leaderBest != null) {
-    drivers = drivers.map((d, idx) => {
-      if (idx === 0 || d.bestLapSec == null) return d;
-      const diff = d.bestLapSec - leaderBest;
+  // Compute single-lap deltas to session fastest lap for Practice / Qualifying
+  // (For Race & Sprint, preserve ESPN's actual race interval / lapped gapDisplay!)
+  const isRaceOrSprint = activeCode === 'RACE' || activeCode === 'SPR';
+  const validBestSecs = drivers
+    .map((d) => d.bestLapSec)
+    .filter((v) => v != null && Number.isFinite(v));
+  const sessionFastestSec = validBestSecs.length ? Math.min(...validBestSecs) : null;
+
+  if (!isRaceOrSprint && sessionFastestSec != null) {
+    drivers = drivers.map((d) => {
+      if (d.bestLapSec == null) return d;
+      const diff = d.bestLapSec - sessionFastestSec;
       return {
         ...d,
-        gapDisplay: diff > 0 ? `+${diff.toFixed(3)}s` : '',
+        gapDisplay: diff > 0.0005 ? `+${diff.toFixed(3)}s` : '',
       };
     });
   }
 
-  // Weather snapshot (latest entry)
+  // Weather snapshot (latest entry — guarded against NaN)
   const latestWeather =
     Array.isArray(openWeather) && openWeather.length
       ? openWeather[openWeather.length - 1]
       : null;
   const weather = latestWeather
     ? {
-        airTemp: Number(latestWeather.air_temperature)?.toFixed(1) || null,
-        trackTemp: Number(latestWeather.track_temperature)?.toFixed(1) || null,
-        humidity: Math.round(Number(latestWeather.humidity) || 0),
-        windSpeed: Number(latestWeather.wind_speed)?.toFixed(1) || null,
+        airTemp: fmtFiniteFixed(latestWeather.air_temperature, 1),
+        trackTemp: fmtFiniteFixed(latestWeather.track_temperature, 1),
+        humidity: Number.isFinite(Number(latestWeather.humidity))
+          ? Math.round(Number(latestWeather.humidity))
+          : null,
+        windSpeed: fmtFiniteFixed(latestWeather.wind_speed, 1),
         rainfall: Boolean(Number(latestWeather.rainfall) > 0),
       }
     : null;
@@ -562,7 +675,10 @@ export async function fetchF1Telemetry({ sessionCode = '', force = false } = {})
     meetingName,
     officialName: openMeeting?.meeting_official_name || meetingName,
     location,
-    country: openMeeting?.country_name || openActive?.country_name || '',
+    country:
+      (openMeeting?.country_name || openActive?.country_name || '') === 'United Arab Emirates'
+        ? 'UAE'
+        : openMeeting?.country_name || openActive?.country_name || '',
     sessions,
     activeSession: {
       code: activeCode,

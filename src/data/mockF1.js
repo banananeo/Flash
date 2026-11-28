@@ -47,6 +47,18 @@ export const MOCK_F1_SCHEDULE = [
     sessions: { fp1: D('2026-09-24T08:30:00Z'), fp2: D('2026-09-24T12:00:00Z'), fp3: D('2026-09-25T08:30:00Z'), quali: D('2026-09-25T12:00:00Z'), sprint: null, sprintQuali: null },
     hasSprint: false,
   },
+  {
+    round: 22, name: 'Qatar Grand Prix', circuit: 'Lusail International Circuit',
+    locality: 'Lusail', country: 'Qatar', dateUTC: D('2026-11-29T16:00:00Z'),
+    sessions: { fp1: D('2026-11-27T13:30:00Z'), fp2: D('2026-11-27T17:00:00Z'), fp3: D('2026-11-28T14:30:00Z'), quali: D('2026-11-28T18:00:00Z'), sprint: null, sprintQuali: null },
+    hasSprint: false,
+  },
+  {
+    round: 23, name: 'Abu Dhabi Grand Prix', circuit: 'Yas Marina Circuit',
+    locality: 'Abu Dhabi', country: 'UAE', dateUTC: D('2026-12-06T13:00:00Z'),
+    sessions: { fp1: D('2026-12-04T09:30:00Z'), fp2: D('2026-12-04T13:00:00Z'), fp3: D('2026-12-05T10:30:00Z'), quali: D('2026-12-05T14:00:00Z'), sprint: null, sprintQuali: null },
+    hasSprint: false,
+  },
 ]
 
 // Race result rows: { pos|null, posText, num, name, acro, team, colour,

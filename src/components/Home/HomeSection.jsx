@@ -7,7 +7,12 @@ import {
   pickLiveOrNextForSelections,
 } from '../../store/useScoreStore'
 import { useF1Store } from '../../store/useF1Store'
-import { countdownParts, deriveNextSession } from '../../lib/f1'
+import {
+  countdownParts,
+  deriveNextSession,
+  F1_IST_TZ,
+  formatF1TimeIST,
+} from '../../lib/f1'
 import { fetchFootballStandings } from '../../lib/football'
 import { safeColor, safeImageUrl } from '../../lib/safeUrl'
 
@@ -59,6 +64,7 @@ function formatTodayHeader() {
   try {
     return new Date()
       .toLocaleDateString('en-GB', {
+        timeZone: F1_IST_TZ,
         weekday: 'long',
         day: 'numeric',
         month: 'long',
@@ -654,7 +660,12 @@ export default function HomeSection() {
                   <p className="mt-0.5 truncate text-[12px] font-medium text-muted">
                     {[
                       nextSession?.label,
-                      nextRace?.circuit || nextRace?.locality,
+                      nextSession
+                        ? formatF1TimeIST(nextSession.dateUTC, {
+                            hasTime: nextSession.hasTime ?? true,
+                          })
+                        : '',
+                      nextRace?.locality || nextRace?.circuit,
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -685,9 +696,8 @@ export default function HomeSection() {
                         className="flex w-full items-center gap-3 py-2.5 text-left transition-colors hover:bg-sage/35"
                       >
                         <span
-                          className={`w-5 shrink-0 font-display text-[12px] tabular-nums ${
-                            i === 0 ? 'font-bold text-brand-strong' : 'font-medium text-muted'
-                          }`}
+                          className={`w-5 shrink-0 font-display text-[12px] tabular-nums ${i === 0 ? 'font-bold text-brand-strong' : 'font-medium text-muted'
+                            }`}
                         >
                           {pad2(d.pos)}
                         </span>
@@ -734,9 +744,8 @@ export default function HomeSection() {
                       key={lg.id}
                       type="button"
                       onClick={() => setTableLeague(lg.id)}
-                      className={`relative pb-2.5 text-[13px] transition-colors ${
-                        active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
-                      }`}
+                      className={`relative pb-2.5 text-[13px] transition-colors ${active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
+                        }`}
                     >
                       {lg.label}
                       {active && (

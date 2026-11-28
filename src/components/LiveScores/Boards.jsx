@@ -1,5 +1,152 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { motion } from 'framer-motion'
 import { safeColor } from '../../lib/safeUrl'
+
+function TeamSwitcher({ options, activeId, onChange, layoutId, ariaLabel = 'Select team' }) {
+  if (!options?.length) return null
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className="grid grid-cols-2 gap-1 rounded-[14px] border border-hairline bg-sage/75 p-1"
+    >
+      {options.map((opt) => {
+        const active = opt.id === activeId
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(opt.id)}
+            className={`relative flex min-w-0 items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-left transition-colors ${
+              active ? 'font-semibold text-ink' : 'font-medium text-muted hover:text-ink'
+            }`}
+          >
+            {active ? (
+              <motion.span
+                layoutId={layoutId}
+                transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                className="absolute inset-0 rounded-[10px] bg-white shadow-sm ring-1 ring-black/[0.04]"
+              />
+            ) : null}
+            <span className="relative z-[1] flex min-w-0 items-center gap-2">
+              {opt.color ? (
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: opt.color }}
+                />
+              ) : null}
+              <span className="truncate text-[12.5px] sm:text-[13px]">{opt.label}</span>
+            </span>
+            {opt.meta ? (
+              <span
+                className={`relative z-[1] shrink-0 font-display text-[11px] tabular-nums ${
+                  active ? 'font-bold text-ink' : 'font-semibold text-muted'
+                }`}
+              >
+                {opt.meta}
+              </span>
+            ) : null}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function normTeamKey(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function inningsMatchesTeam(inn, team) {
+  if (!inn || !team) return false
+  const iName = normTeamKey(inn.teamName)
+  const iShort = normTeamKey(inn.teamShort)
+  const tName = normTeamKey(team.name)
+  const tShort = normTeamKey(team.short)
+  if (iName && tName && (iName === tName || iName.includes(tName) || tName.includes(iName))) {
+    return true
+  }
+  if (iShort && tShort && iShort === tShort) return true
+  if (iShort && tName && iShort === tName) return true
+  if (iName && tShort && iName === tShort) return true
+  return false
+}
+
+function buildCricketScorecardTeams(match, innings = []) {
+  if (!Array.isArray(innings) || !innings.length) return []
+
+  const teamA = match?.teamA || null
+  const teamB = match?.teamB || null
+  const groups = []
+  const byKey = new Map()
+
+  for (const inn of innings) {
+    const isA = inningsMatchesTeam(inn, teamA)
+    const isB = !isA && inningsMatchesTeam(inn, teamB)
+    const groupKey = isA
+      ? 'teamA'
+      : isB
+        ? 'teamB'
+        : normTeamKey(inn.teamName || inn.teamShort) || `inn-${groups.length}`
+
+    if (!byKey.has(groupKey)) {
+      const matchedSide = isA ? teamA : isB ? teamB : null
+      const defaultColor =
+        groupKey === 'teamA' || groups.length === 0 ? '#0D9488' : '#3B82F6'
+      const entry = {
+        id: groupKey,
+        label: inn.teamShort || matchedSide?.short || inn.teamName || matchedSide?.name || 'Team',
+        fullName: inn.teamName || matchedSide?.name || inn.teamShort || 'Team',
+        color: safeColor(matchedSide?.color, defaultColor),
+        inningsList: [],
+      }
+      byKey.set(groupKey, entry)
+      groups.push(entry)
+    }
+    byKey.get(groupKey).inningsList.push(inn)
+  }
+
+  // If only 1 team has batted so far, include the second team so the 2-team switcher is always complete
+  if (groups.length === 1 && (teamA || teamB)) {
+    const first = groups[0]
+    const otherSide =
+      first.id === 'teamA'
+        ? teamB
+        : first.id === 'teamB'
+          ? teamA
+          : inningsMatchesTeam(first.inningsList[0], teamA)
+            ? teamB
+            : teamA
+    if (otherSide) {
+      const otherId = otherSide === teamA ? 'teamA' : 'teamB'
+      if (!byKey.has(otherId)) {
+        groups.push({
+          id: otherId,
+          label: otherSide.short || otherSide.name || 'Team 2',
+          fullName: otherSide.name || otherSide.short || 'Team 2',
+          color: safeColor(otherSide.color, '#3B82F6'),
+          inningsList: [],
+        })
+      }
+    }
+  }
+
+  return groups.slice(0, 2).map((g) => {
+    if (!g.inningsList.length) {
+      return { ...g, meta: 'Yet to bat' }
+    }
+    const meta =
+      g.inningsList.length > 1
+        ? g.inningsList.map((x) => `${x.runs}/${x.wickets}`).join(' & ')
+        : `${g.inningsList[0].runs}/${g.inningsList[0].wickets}`
+    return { ...g, meta }
+  })
+}
 
 function StatBar({ stat }) {
   return (
@@ -97,24 +244,24 @@ function PitchPlayer({ player, accent, isKeeper = false }) {
 
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col items-center justify-center px-0.5 text-center"
+      className="flex min-w-0 flex-1 flex-col items-center justify-center px-1 text-center"
       title={[fullName, roleLabel].filter(Boolean).join(' · ')}
     >
       <span
-        className="grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 bg-white font-display text-[9px] font-bold shadow-md sm:h-9 sm:w-9 sm:text-[12px]"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-2 bg-white font-display text-[11px] font-bold shadow-md sm:h-9 sm:w-9 sm:text-[12px]"
         style={{ borderColor: accent, color: accent }}
       >
         {player?.jersey || (isKeeper ? 'GK' : '•')}
       </span>
-      <span className="mt-0.5 max-w-full truncate rounded-full bg-slate-950/75 px-1 py-0.5 text-[8px] font-semibold leading-tight text-white shadow-sm sm:mt-1 sm:px-1.5 sm:text-[10px]">
+      <span className="mt-1 max-w-full truncate rounded-full bg-slate-950/75 px-2 py-0.5 text-[10px] font-semibold leading-tight text-white shadow-sm sm:text-[11px]">
         <span className="sm:hidden">{compactName}</span>
         <span className="hidden sm:inline">{fullName}</span>
       </span>
-      {roleLabel && (
-        <span className="mt-0.5 hidden text-[8px] font-bold uppercase leading-none text-white/80 sm:inline">
+      {roleLabel ? (
+        <span className="mt-0.5 text-[8.5px] font-bold uppercase leading-none text-white/80 sm:text-[9px]">
           {roleLabel}
         </span>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -125,17 +272,19 @@ function LineupPitchCard({ side, teamName, teamColor }) {
   const accent = safeColor(side?.color || teamColor, '#191C18')
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-[16px] border border-hairline bg-white p-2 sm:rounded-[18px] sm:p-4">
-      <div className="flex min-h-8 items-center justify-between gap-1.5 border-b border-hairline pb-2 sm:min-h-10 sm:gap-2 sm:pb-3">
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-          <span className="h-3.5 w-1 shrink-0 rounded-full sm:h-4" style={{ backgroundColor: accent }} />
-          <h3 className="truncate text-[11px] font-semibold text-ink sm:text-[14px]">{side?.teamName || teamName}</h3>
+    <section className="min-w-0 overflow-hidden rounded-[18px] border border-hairline bg-white p-4 sm:p-5">
+      <div className="flex min-h-9 items-center justify-between gap-2 border-b border-hairline pb-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-4 w-1 shrink-0 rounded-full" style={{ backgroundColor: accent }} />
+          <h3 className="truncate text-[14px] font-semibold text-ink sm:text-[15px]">
+            {side?.teamName || teamName}
+          </h3>
         </div>
-        {side?.formation && (
-          <span className="shrink-0 rounded-full bg-sage px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-ink sm:px-2.5 sm:py-1 sm:text-[10px]">
+        {side?.formation ? (
+          <span className="shrink-0 rounded-full bg-sage px-2.5 py-1 font-display text-[10.5px] font-bold tracking-wide text-ink">
             {side.formation}
           </span>
-        )}
+        ) : null}
       </div>
 
       {hasStarters ? (
@@ -143,53 +292,59 @@ function LineupPitchCard({ side, teamName, teamColor }) {
           <div
             role="group"
             aria-label={`${side?.teamName || teamName} players arranged on the pitch${side?.formation ? ` in a ${side.formation} formation` : ''}`}
-            className="relative mt-2 flex aspect-[3/4] min-h-[280px] w-full flex-col overflow-hidden rounded-[12px] text-white shadow-inner sm:mt-3 sm:min-h-[390px] sm:rounded-[14px]"
+            className="relative mt-3.5 flex h-[360px] w-full flex-col overflow-hidden rounded-[14px] text-white shadow-inner sm:h-[430px]"
             style={{
               backgroundColor: '#176b4b',
               backgroundImage: 'repeating-linear-gradient(0deg, rgba(255,255,255,.035) 0, rgba(255,255,255,.035) 48px, rgba(0,0,0,.035) 48px, rgba(0,0,0,.035) 96px)',
             }}
           >
             {/* Pitch lines */}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-1.5 rounded-[8px] border border-white/45 sm:inset-2 sm:rounded-[10px]" />
-            <div aria-hidden="true" className="pointer-events-none absolute left-1.5 right-1.5 top-1/2 h-px -translate-y-1/2 bg-white/45 sm:left-2 sm:right-2" />
-            <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[25%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/45" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-2 rounded-[10px] border border-white/45" />
+            <div aria-hidden="true" className="pointer-events-none absolute left-2 right-2 top-1/2 h-px -translate-y-1/2 bg-white/45" />
+            <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[22%] max-w-[110px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/45" />
             <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/70" />
-            <div aria-hidden="true" className="pointer-events-none absolute left-[26%] right-[26%] top-1.5 h-[14%] border-x border-b border-white/40 sm:top-2" />
-            <div aria-hidden="true" className="pointer-events-none absolute left-[38%] right-[38%] top-1.5 h-[5%] border-x border-b border-white/40 sm:top-2" />
-            <div aria-hidden="true" className="pointer-events-none absolute bottom-1.5 left-[26%] right-[26%] h-[14%] border-x border-t border-white/40 sm:bottom-2" />
-            <div aria-hidden="true" className="pointer-events-none absolute bottom-1.5 left-[38%] right-[38%] h-[5%] border-x border-t border-white/40 sm:bottom-2" />
+            <div aria-hidden="true" className="pointer-events-none absolute left-[26%] right-[26%] top-2 h-[14%] border-x border-b border-white/40" />
+            <div aria-hidden="true" className="pointer-events-none absolute left-[38%] right-[38%] top-2 h-[5%] border-x border-b border-white/40" />
+            <div aria-hidden="true" className="pointer-events-none absolute bottom-2 left-[26%] right-[26%] h-[14%] border-x border-t border-white/40" />
+            <div aria-hidden="true" className="pointer-events-none absolute bottom-2 left-[38%] right-[38%] h-[5%] border-x border-t border-white/40" />
 
-            <div className="relative z-[1] flex h-full flex-1 flex-col justify-around px-1 py-2.5 sm:px-2 sm:py-4">
+            <div className="relative z-[1] flex h-full flex-1 flex-col justify-around px-2 py-3.5 sm:px-4 sm:py-4">
               {rows.map((row, rowIndex) => (
-                <div key={`line-${rowIndex}`} className="flex w-full items-center justify-evenly gap-0.5">
+                <div key={`line-${rowIndex}`} className="flex w-full items-center justify-evenly gap-1">
                   {row.map((player, playerIndex) => (
                     <PitchPlayer key={`${player?.name || 'player'}-${playerIndex}`} player={player} accent={accent} />
                   ))}
                 </div>
               ))}
-              {keeper && (
+              {keeper ? (
                 <div className="flex w-full items-center justify-center">
                   <PitchPlayer player={keeper} accent={accent} isKeeper />
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
 
-          {side?.subs?.length > 0 && (
-            <div className="mt-3 sm:mt-4">
-              <p className="mb-1.5 text-[9px] font-bold uppercase tracking-[0.08em] text-muted sm:mb-2 sm:text-[10px]">Substitutes</p>
-              <div className="flex flex-wrap gap-1 sm:gap-1.5">
+          {side?.subs?.length > 0 ? (
+            <div className="mt-4">
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+                Substitutes
+              </p>
+              <div className="flex flex-wrap gap-1.5">
                 {side.subs.map((player, index) => (
-                  <span key={`${player?.name || 'sub'}-${index}`} className="max-w-full truncate rounded-full bg-sage px-2 py-0.5 text-[9px] font-medium text-ink sm:px-2.5 sm:py-1 sm:text-[10px]">
-                    {player?.jersey ? `${player.jersey} · ` : ''}{player?.name || 'Player'}
+                  <span
+                    key={`${player?.name || 'sub'}-${index}`}
+                    className="max-w-full truncate rounded-full bg-sage px-2.5 py-1 text-[11px] font-medium text-ink"
+                  >
+                    {player?.jersey ? `${player.jersey} · ` : ''}
+                    {player?.name || 'Player'}
                   </span>
                 ))}
               </div>
             </div>
-          )}
+          ) : null}
         </>
       ) : (
-        <p className="mt-2 flex min-h-[100px] items-center justify-center rounded-[12px] bg-sage p-3 text-center text-[11px] leading-relaxed text-muted sm:mt-3 sm:min-h-[120px] sm:rounded-[14px] sm:p-5 sm:text-[13px]">
+        <p className="mt-3 flex min-h-[120px] items-center justify-center rounded-[14px] bg-sage p-5 text-center text-[13px] leading-relaxed text-muted">
           Starting line-up has not been published yet.
         </p>
       )}
@@ -420,6 +575,7 @@ function MatchPreview({ preview, match, loading, error }) {
 export function FootballBoard({ match, detail, loading, preview, previewLoading, previewError }) {
   const isScheduled = match.status === 'scheduled'
   const [tab, setTab] = useState(isScheduled ? 'preview' : 'overview') // preview | overview | lineups | timeline
+  const [lineupSide, setLineupSide] = useState('home') // home | away
 
   const hdr = detail?.header
   const homeName = hdr?.home?.name || match.teamA?.name || 'Home'
@@ -568,11 +724,35 @@ export function FootballBoard({ match, detail, loading, preview, previewLoading,
         </div>
       )}
 
-      {/* TAB 2: Line-ups — side-by-side on BOTH mobile and desktop */}
+      {/* TAB 2: Line-ups — switch between Home & Away XI */}
       {!loading && tab === 'lineups' && (
-        <div className="mt-6 grid grid-cols-2 gap-2 sm:gap-4">
-          <LineupPitchCard side={lineups.home} teamName={homeName} teamColor={homeColor} />
-          <LineupPitchCard side={lineups.away} teamName={awayName} teamColor={awayColor} />
+        <div className="mt-6 space-y-4">
+          <TeamSwitcher
+            ariaLabel="Select team line-up"
+            layoutId="football-lineup-team-pill"
+            activeId={lineupSide}
+            onChange={setLineupSide}
+            options={[
+              {
+                id: 'home',
+                label: homeName,
+                color: homeColor,
+                meta: lineups.home?.formation || '',
+              },
+              {
+                id: 'away',
+                label: awayName,
+                color: awayColor,
+                meta: lineups.away?.formation || '',
+              },
+            ]}
+          />
+
+          {lineupSide === 'away' ? (
+            <LineupPitchCard side={lineups.away} teamName={awayName} teamColor={awayColor} />
+          ) : (
+            <LineupPitchCard side={lineups.home} teamName={homeName} teamColor={homeColor} />
+          )}
         </div>
       )}
 
@@ -611,8 +791,10 @@ export function FootballBoard({ match, detail, loading, preview, previewLoading,
 export function CricketBoard({ match, detail, loading, preview, previewLoading, previewError }) {
   const isScheduled = match.status === 'scheduled'
   const [tab, setTab] = useState(isScheduled ? 'preview' : 'scorecard') // preview | scorecard | lineups | commentary
+  const [selectedTeamId, setSelectedTeamId] = useState(null)
+  const [innIdxByTeam, setInnIdxByTeam] = useState({})
   const d = detail || {}
-  const innings = d.innings || []
+  const innings = useMemo(() => d.innings || [], [d.innings])
   const cricketLineups = d.lineups || { home: null, away: null }
   const commentary = d.commentary || []
   const crr = d.meta?.crr || match.meta?.crr || ''
@@ -625,6 +807,34 @@ export function CricketBoard({ match, detail, loading, preview, previewLoading, 
       : rawStatusText
   const venue = d.matchHeader?.venue || match.venue || ''
   const isLive = match.status === 'live'
+
+  const scorecardTeams = useMemo(
+    () => buildCricketScorecardTeams(match, innings),
+    [match, innings],
+  )
+
+  const defaultTeamId = useMemo(() => {
+    if (!scorecardTeams.length) return null
+    if (isLive && innings.length > 0) {
+      const currentInn = innings[innings.length - 1]
+      const liveHit = scorecardTeams.find((t) => t.inningsList.includes(currentInn))
+      if (liveHit) return liveHit.id
+    }
+    return scorecardTeams[0].id
+  }, [scorecardTeams, isLive, innings])
+
+  const activeTeamId =
+    selectedTeamId && scorecardTeams.some((t) => t.id === selectedTeamId)
+      ? selectedTeamId
+      : defaultTeamId
+  const activeTeam = scorecardTeams.find((t) => t.id === activeTeamId) || scorecardTeams[0] || null
+  const activeTeamInnings = activeTeam?.inningsList || []
+  const defaultInnIdx = isLive && activeTeamInnings.length > 1 ? activeTeamInnings.length - 1 : 0
+  const activeInnIdx = Math.min(
+    activeTeamInnings.length > 0 ? activeTeamInnings.length - 1 : 0,
+    innIdxByTeam[activeTeam?.id] ?? defaultInnIdx,
+  )
+  const activeInnings = activeTeamInnings[activeInnIdx] || null
 
   return (
     <div className="flex flex-col">
@@ -731,71 +941,127 @@ export function CricketBoard({ match, detail, loading, preview, previewLoading, 
             </div>
           )}
 
-          {innings.map((inn, i) => (
-            <div key={i} className="rounded-[16px] bg-white p-4">
-              <div className="flex items-baseline justify-between gap-2 border-b border-hairline pb-3">
-                <span className="text-[15px] font-semibold text-ink">
-                  {inn.teamName || inn.teamShort || `Innings ${i + 1}`}
-                </span>
-                <span className="font-display text-[15px] font-bold text-ink">
-                  {inn.runs}/{inn.wickets} <span className="font-sans text-[12px] font-medium text-muted">({inn.overs} ov)</span>
-                </span>
-              </div>
+          {scorecardTeams.length > 0 ? (
+            <>
+              <TeamSwitcher
+                ariaLabel="Select team scorecard"
+                layoutId="cricket-scorecard-team-pill"
+                activeId={activeTeam?.id}
+                onChange={setSelectedTeamId}
+                options={scorecardTeams}
+              />
 
-              {!!inn.batsmen?.length && (
-                <div className="mt-3">
-                  <div className="grid grid-cols-[1fr_30px_30px_26px_26px] gap-1 text-[10px] font-bold uppercase tracking-[0.06em] text-muted">
-                    <span>Batter</span>
-                    <span className="text-right">R</span>
-                    <span className="text-right">B</span>
-                    <span className="text-right">4s</span>
-                    <span className="text-right">6s</span>
-                  </div>
-                  <div className="mt-2 divide-y divide-hairline/70">
-                    {inn.batsmen.slice(0, 11).map((b, j) => (
-                      <div key={j} className="grid grid-cols-[1fr_30px_30px_26px_26px] items-center gap-1 py-2 text-[13px]">
-                        <div className="min-w-0 pr-2">
-                          <p className="truncate font-semibold text-ink">
-                            {b.name}{b.isNotOut ? ' *' : ''}
-                          </p>
-                          {b.out && <p className="truncate text-[11px] text-muted">{b.out}</p>}
+              {activeInnings ? (
+                <div className="rounded-[16px] bg-white p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="truncate text-[15px] font-semibold text-ink">
+                        {activeInnings.teamName || activeInnings.teamShort || activeTeam?.fullName}
+                      </span>
+                      {activeTeamInnings.length > 1 ? (
+                        <div className="inline-flex rounded-full bg-sage p-0.5">
+                          {activeTeamInnings.map((_, idx) => {
+                            const isSel = idx === activeInnIdx
+                            return (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() =>
+                                  setInnIdxByTeam((prev) => ({
+                                    ...prev,
+                                    [activeTeam.id]: idx,
+                                  }))
+                                }
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                  isSel ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'
+                                }`}
+                              >
+                                {idx === 0 ? '1st Inn' : `${idx + 1}nd Inn`.replace('3nd', '3rd')}
+                              </button>
+                            )
+                          })}
                         </div>
-                        <span className="text-right font-display font-bold text-ink">{b.runs}</span>
-                        <span className="text-right text-muted">{b.balls}</span>
-                        <span className="text-right text-muted">{b.fours ?? 0}</span>
-                        <span className="text-right text-muted">{b.sixes ?? 0}</span>
-                      </div>
-                    ))}
+                      ) : null}
+                    </div>
+                    <span className="font-display text-[15px] font-bold text-ink">
+                      {activeInnings.runs}/{activeInnings.wickets}{' '}
+                      <span className="font-sans text-[12px] font-medium text-muted">
+                        ({activeInnings.overs} ov)
+                      </span>
+                    </span>
                   </div>
-                </div>
-              )}
 
-              {!!inn.bowlers?.length && (
-                <div className="mt-4 border-t border-hairline pt-3">
-                  <div className="grid grid-cols-[1fr_34px_26px_30px_26px] gap-1 text-[10px] font-bold uppercase tracking-[0.06em] text-muted">
-                    <span>Bowler</span>
-                    <span className="text-right">O</span>
-                    <span className="text-right">M</span>
-                    <span className="text-right">R</span>
-                    <span className="text-right">W</span>
-                  </div>
-                  <div className="mt-2 space-y-2">
-                    {inn.bowlers.slice(0, 8).map((b, j) => (
-                      <div key={j} className="grid grid-cols-[1fr_34px_26px_30px_26px] items-center gap-1 text-[13px]">
-                        <span className="truncate font-medium text-ink">{b.name}</span>
-                        <span className="text-right text-muted">{b.overs}</span>
-                        <span className="text-right text-muted">{b.maidens ?? 0}</span>
-                        <span className="text-right text-muted">{b.runs}</span>
-                        <span className="text-right font-display font-bold text-ink">{b.wickets}</span>
+                  {activeInnings.batsmen?.length ? (
+                    <div className="mt-3">
+                      <div className="grid grid-cols-[1fr_30px_30px_26px_26px] gap-1 text-[10px] font-bold uppercase tracking-[0.06em] text-muted">
+                        <span>Batter</span>
+                        <span className="text-right">R</span>
+                        <span className="text-right">B</span>
+                        <span className="text-right">4s</span>
+                        <span className="text-right">6s</span>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
+                      <div className="mt-2 divide-y divide-hairline/70">
+                        {activeInnings.batsmen.slice(0, 11).map((b, j) => (
+                          <div
+                            key={j}
+                            className="grid grid-cols-[1fr_30px_30px_26px_26px] items-center gap-1 py-2 text-[13px]"
+                          >
+                            <div className="min-w-0 pr-2">
+                              <p className="truncate font-semibold text-ink">
+                                {b.name}
+                                {b.isNotOut ? ' *' : ''}
+                              </p>
+                              {b.out ? (
+                                <p className="truncate text-[11px] text-muted">{b.out}</p>
+                              ) : null}
+                            </div>
+                            <span className="text-right font-display font-bold text-ink">
+                              {b.runs}
+                            </span>
+                            <span className="text-right text-muted">{b.balls}</span>
+                            <span className="text-right text-muted">{b.fours ?? 0}</span>
+                            <span className="text-right text-muted">{b.sixes ?? 0}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
 
-          {!innings.length && (
+                  {activeInnings.bowlers?.length ? (
+                    <div className="mt-4 border-t border-hairline pt-3">
+                      <div className="grid grid-cols-[1fr_34px_26px_30px_26px] gap-1 text-[10px] font-bold uppercase tracking-[0.06em] text-muted">
+                        <span>Bowler</span>
+                        <span className="text-right">O</span>
+                        <span className="text-right">M</span>
+                        <span className="text-right">R</span>
+                        <span className="text-right">W</span>
+                      </div>
+                      <div className="mt-2 space-y-2">
+                        {activeInnings.bowlers.slice(0, 8).map((b, j) => (
+                          <div
+                            key={j}
+                            className="grid grid-cols-[1fr_34px_26px_30px_26px] items-center gap-1 text-[13px]"
+                          >
+                            <span className="truncate font-medium text-ink">{b.name}</span>
+                            <span className="text-right text-muted">{b.overs}</span>
+                            <span className="text-right text-muted">{b.maidens ?? 0}</span>
+                            <span className="text-right text-muted">{b.runs}</span>
+                            <span className="text-right font-display font-bold text-ink">
+                              {b.wickets}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="rounded-[16px] bg-white p-5 text-center text-[13px] text-muted">
+                  {activeTeam?.fullName || activeTeam?.label || 'Second team'} is yet to bat.
+                </p>
+              )}
+            </>
+          ) : (
             <p className="rounded-[16px] bg-white p-5 text-center text-[13px] text-muted">
               Full scorecard will appear once play starts.
             </p>

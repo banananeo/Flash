@@ -154,7 +154,79 @@ export async function fetchTeamStandings() {
   return out
 }
 
-// ---------- schedule / next race ----------
+// ---------- schedule / next race / strict IST formatting ----------
+
+export const F1_IST_TZ = 'Asia/Kolkata'
+
+const istTimeFormatter = new Intl.DateTimeFormat('en-IN', {
+  timeZone: F1_IST_TZ,
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+})
+
+const istDatePartsFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: F1_IST_TZ,
+  weekday: 'short',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+})
+
+const istMonthLongFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: F1_IST_TZ,
+  month: 'long',
+})
+
+// Formats clock time strictly in Asia/Kolkata as "6:30 PM IST" (never "+4", "+5:30", or "GMT+5:30")
+export function formatF1TimeIST(dateInput, { hasTime = true } = {}) {
+  if (!hasTime || !dateInput) return 'TBA'
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
+  if (!Number.isFinite(d.getTime())) return 'TBA'
+  const formatted = istTimeFormatter
+    .format(d)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b(am|pm)\b/i, (m) => m.toUpperCase())
+  return `${formatted} IST`
+}
+
+// Extracts calendar parts strictly in Asia/Kolkata (IST)
+export function formatF1DatePartsIST(dateInput) {
+  if (!dateInput) return null
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
+  if (!Number.isFinite(d.getTime())) return null
+  const map = {}
+  for (const part of istDatePartsFormatter.formatToParts(d)) {
+    if (part.type !== 'literal') map[part.type] = part.value
+  }
+  const weekday = (map.weekday || '').slice(0, 3)
+  const day = (map.day || '--').padStart(2, '0')
+  const mon = (map.month || 'TBD').slice(0, 3)
+  const year = map.year || ''
+  const monthLongUpper = istMonthLongFormatter.format(d).toUpperCase()
+  return {
+    weekday,
+    day,
+    mon,
+    monUpper: mon.toUpperCase(),
+    monthLongUpper,
+    year,
+    dateShort: weekday ? `${weekday}, ${day} ${mon}` : `${day} ${mon}`,
+  }
+}
+
+// Combined IST day + clock string, e.g. "Fri, 11 Sep · 5:00 PM IST"
+export function formatF1DateTimeIST(dateInput, { hasTime = true } = {}) {
+  const parts = formatF1DatePartsIST(dateInput)
+  if (!parts) return ''
+  const timeStr = formatF1TimeIST(dateInput, { hasTime })
+  return `${parts.dateShort} · ${timeStr}`
+}
+
+function hasExplicitTime(time) {
+  return Boolean(time && /^\d{2}:\d{2}/.test(String(time).trim()))
+}
 
 function toUTCDate(date, time) {
   if (!date) return null
@@ -170,18 +242,28 @@ function toUTCDate(date, time) {
 
 // Race: { round, name, circuit, locality, country, dateUTC: Date|null,
 //         sessions: { fp1, fp2, fp3, quali, sprint, sprintQuali } (Date|null),
-//         hasSprint }
+//         sessionHasTime: { fp1..race } (boolean), hasSprint }
 export function normalizeSchedule(json) {
   const table = json?.MRData?.RaceTable || {}
   const season = String(table.season || '')
   const races = (table.Races || []).map((r) => {
+    const sq = r?.SprintQualifying || r?.SprintShootout
     const sessions = {
       fp1: toUTCDate(r?.FirstPractice?.date, r?.FirstPractice?.time),
       fp2: toUTCDate(r?.SecondPractice?.date, r?.SecondPractice?.time),
       fp3: toUTCDate(r?.ThirdPractice?.date, r?.ThirdPractice?.time),
       quali: toUTCDate(r?.Qualifying?.date, r?.Qualifying?.time),
       sprint: toUTCDate(r?.Sprint?.date, r?.Sprint?.time),
-      sprintQuali: toUTCDate(r?.SprintQualifying?.date, r?.SprintQualifying?.time),
+      sprintQuali: toUTCDate(sq?.date, sq?.time),
+    }
+    const sessionHasTime = {
+      fp1: hasExplicitTime(r?.FirstPractice?.time),
+      fp2: hasExplicitTime(r?.SecondPractice?.time),
+      fp3: hasExplicitTime(r?.ThirdPractice?.time),
+      quali: hasExplicitTime(r?.Qualifying?.time),
+      sprint: hasExplicitTime(r?.Sprint?.time),
+      sprintQuali: hasExplicitTime(sq?.time),
+      race: hasExplicitTime(r?.time),
     }
     return {
       round: Number(r?.round) || 0,
@@ -191,7 +273,8 @@ export function normalizeSchedule(json) {
       country: r?.Circuit?.Location?.country || '',
       dateUTC: toUTCDate(r?.date, r?.time),
       sessions,
-      hasSprint: !!(r?.Sprint || r?.SprintQualifying),
+      sessionHasTime,
+      hasSprint: !!(r?.Sprint || sq),
     }
   }).filter((r) => r.round > 0)
   races.sort((a, b) => a.round - b.round)
@@ -210,27 +293,30 @@ export function deriveNextRace(races, nowMs = Date.now()) {
   return null
 }
 
-const F1_SESSION_NAMES = {
-  fp1: 'Practice 1',
-  fp2: 'Practice 2',
-  fp3: 'Practice 3',
-  sprintQuali: 'Sprint Qualifying',
-  sprint: 'Sprint',
-  quali: 'Qualifying',
-  race: 'Race',
+const F1_SESSION_META = {
+  fp1: { order: 1, shortCode: 'FP1', label: 'Practice 1', durationMs: 60 * 60_000 },
+  fp2: { order: 2, shortCode: 'FP2', label: 'Practice 2', durationMs: 60 * 60_000 },
+  fp3: { order: 3, shortCode: 'FP3', label: 'Practice 3', durationMs: 60 * 60_000 },
+  sprintQuali: { order: 4, shortCode: 'SQ', label: 'Sprint Qualifying', durationMs: 45 * 60_000 },
+  sprint: { order: 5, shortCode: 'SPR', label: 'Sprint', durationMs: 60 * 60_000 },
+  quali: { order: 6, shortCode: 'QUAL', label: 'Qualifying', durationMs: 60 * 60_000 },
+  race: { order: 7, shortCode: 'RACE', label: 'Race', durationMs: 120 * 60_000 },
 }
 
 export function deriveNextSession(races, nowMs = Date.now()) {
   const candidates = []
   for (const race of races || []) {
-    for (const [code, label] of Object.entries(F1_SESSION_NAMES)) {
+    for (const [code, meta] of Object.entries(F1_SESSION_META)) {
       const date = code === 'race' ? race?.dateUTC : race?.sessions?.[code]
       const dateUTC = date instanceof Date ? date : date ? new Date(date) : null
       if (!dateUTC || !Number.isFinite(dateUTC.getTime()) || dateUTC.getTime() <= nowMs) continue
+      const hasTime = race?.sessionHasTime ? Boolean(race.sessionHasTime[code]) : true
       candidates.push({
         code,
-        label,
+        shortCode: meta.shortCode,
+        label: meta.label,
         dateUTC,
+        hasTime,
         round: race.round,
         raceName: race.name || 'Grand Prix',
         circuit: race.circuit || race.locality || '',
@@ -259,14 +345,62 @@ const EST_GP_DURATION_MS = 2 * 3600 * 1000
 export function buildWeekendSessions(race) {
   if (!race) return []
   const out = []
-  for (const [code, label] of Object.entries(F1_SESSION_NAMES)) {
+  for (const [code, meta] of Object.entries(F1_SESSION_META)) {
     const raw = code === 'race' ? race.dateUTC : race.sessions?.[code]
     const dateUTC = raw instanceof Date ? raw : raw ? new Date(raw) : null
     if (!dateUTC || !Number.isFinite(dateUTC.getTime())) continue
-    out.push({ code: code.toUpperCase(), label, dateUTC })
+    const hasTime = race?.sessionHasTime ? Boolean(race.sessionHasTime[code]) : true
+    out.push({
+      key: code,
+      order: meta.order,
+      code: meta.shortCode,
+      shortCode: meta.shortCode,
+      label: meta.label,
+      durationMs: meta.durationMs,
+      dateUTC,
+      hasTime,
+    })
   }
-  out.sort((a, b) => a.dateUTC.getTime() - b.dateUTC.getTime())
+  out.sort((a, b) => {
+    if (!a.hasTime || !b.hasTime) {
+      const dayA = a.dateUTC.toISOString().slice(0, 10)
+      const dayB = b.dateUTC.toISOString().slice(0, 10)
+      if (dayA === dayB) return a.order - b.order
+    }
+    return a.dateUTC.getTime() - b.dateUTC.getTime() || a.order - b.order
+  })
   return out
+}
+
+// Builds chronological weekend sessions with live / completed / next / upcoming status
+export function getWeekendSchedule(race, nowMs = Date.now(), { highlightNext = false } = {}) {
+  const base = buildWeekendSessions(race)
+  if (!base.length) return []
+
+  const items = base.map((s) => {
+    const startMs = s.dateUTC.getTime()
+    if (!s.hasTime) {
+      const dayEndMs = startMs + 24 * 3600 * 1000
+      return { ...s, status: nowMs >= dayEndMs ? 'completed' : 'upcoming' }
+    }
+    const endMs = startMs + (s.durationMs || 60 * 60_000)
+    if (nowMs >= startMs && nowMs < endMs) {
+      return { ...s, status: 'live' }
+    }
+    if (nowMs >= endMs) {
+      return { ...s, status: 'completed' }
+    }
+    return { ...s, status: 'upcoming' }
+  })
+
+  if (highlightNext && !items.some((s) => s.status === 'live')) {
+    const nextIdx = items.findIndex((s) => s.status === 'upcoming')
+    if (nextIdx !== -1) {
+      items[nextIdx] = { ...items[nextIdx], status: 'next' }
+    }
+  }
+
+  return items
 }
 
 export function getTelemetryWeekendState(races, telemetry, nowMs = Date.now()) {
@@ -279,8 +413,14 @@ export function getTelemetryWeekendState(races, telemetry, nowMs = Date.now()) {
     Boolean(telemetry?.telemetryClosed) ||
     (Number.isFinite(reportedEndMs) && nowMs > reportedEndMs + TELEMETRY_POST_RACE_MS)
 
+  const hasActiveTelemetrySession = Boolean(
+    telemetry &&
+      telemetry.telemetryClosed === false &&
+      telemetry.sessions?.some((s) => s.status === 'live' || s.status === 'finished'),
+  )
+
   if (!reportedExpired) {
-    if (hasLiveSession) {
+    if (hasLiveSession || hasActiveTelemetrySession) {
       return { isOpen: true, nextWeekend: null, targetDateUTC: null, targetLabel: '', weekendSessions: [] }
     }
     for (const r of list) {
@@ -330,12 +470,16 @@ export function getTelemetryWeekendState(races, telemetry, nowMs = Date.now()) {
   const nextUpcomingSession =
     weekendSessions.find((s) => s.dateUTC.getTime() > nowMs) || weekendSessions[0] || null
   const targetDateUTC = nextUpcomingSession?.dateUTC || nextWeekend?.dateUTC || null
+  const targetHasTime = nextUpcomingSession
+    ? (nextUpcomingSession.hasTime ?? true)
+    : (nextWeekend?.sessionHasTime?.race ?? true)
   const targetLabel = nextUpcomingSession?.label || 'Race Weekend'
 
   return {
     isOpen: false,
     nextWeekend,
     targetDateUTC,
+    targetHasTime,
     targetLabel,
     weekendSessions,
   }
@@ -476,7 +620,7 @@ export async function fetchF1Telemetry(sessionCode = '') {
   if (hit && Date.now() - hit.ts < TELEMETRY_TTL) return hit.val
   const qs = sessionCode ? `&session=${encodeURIComponent(sessionCode)}` : ''
   const val = await fetchSameOrigin(`/api/f1standings?kind=telemetry${qs}`, { timeoutMs: 18000 })
-  if (val?.drivers?.length || val?.telemetryClosed) {
+  if (val?.drivers?.length || val?.telemetryClosed || val?.activeSession?.status === 'upcoming') {
     tmem.set(key, { ts: Date.now(), val })
     if (val.activeSession?.code) {
       tmem.set(val.activeSession.code, { ts: Date.now(), val })

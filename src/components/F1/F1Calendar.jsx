@@ -1,37 +1,48 @@
-import { useMemo, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ChevronDown } from 'lucide-react'
+import { formatF1DatePartsIST } from '../../lib/f1'
+import F1WeekendSessions from './F1WeekendSessions'
 
-function monthKey(dateUTC) {
-  if (!dateUTC) return { label: 'UPCOMING', year: '' }
-  try {
-    const d = new Date(dateUTC)
-    return {
-      label: d.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' }).toUpperCase(),
-      year: String(d.getUTCFullYear()),
-    }
-  } catch {
-    return { label: 'UPCOMING', year: '' }
+function monthKeyIST(dateUTC) {
+  const pts = formatF1DatePartsIST(dateUTC)
+  if (!pts) return { label: 'UPCOMING', year: '' }
+  return {
+    label: pts.monthLongUpper,
+    year: pts.year,
   }
 }
 
-function dayParts(dateUTC) {
-  if (!dateUTC) return { day: '--', mon: 'TBD' }
-  try {
-    const d = new Date(dateUTC)
-    return {
-      day: String(d.getUTCDate()).padStart(2, '0'),
-      mon: d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }).toUpperCase(),
-    }
-  } catch {
-    return { day: '--', mon: 'TBD' }
+function dayPartsIST(dateUTC) {
+  const pts = formatF1DatePartsIST(dateUTC)
+  if (!pts) return { day: '--', mon: 'TBD' }
+  return {
+    day: pts.day,
+    mon: pts.monUpper,
   }
 }
 
 const pad2 = (n) => String(n).padStart(2, '0')
 
-// Season Race Calendar — grouped cleanly by month with Upcoming / Completed filtering
-export default function F1Calendar({ schedule, season, nextRound, onSelectRound }) {
+// Season Race Calendar — grouped cleanly by IST month with expandable IST session timings per weekend
+export default function F1Calendar({
+  schedule,
+  season,
+  nextRound,
+  onSelectRound,
+  onOpenTelemetry,
+}) {
   const [filter, setFilter] = useState('all') // all | upcoming | completed
+  const [expandedRound, setExpandedRound] = useState(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      setNowMs(Date.now())
+    }, 60_000)
+    return () => clearInterval(timer)
+  }, [])
 
   const list = useMemo(
     () => [...(schedule || [])].sort((a, b) => a.round - b.round),
@@ -52,7 +63,7 @@ export default function F1Calendar({ schedule, season, nextRound, onSelectRound 
     const out = []
     const byKey = new Map()
     for (const r of filtered) {
-      const mk = monthKey(r.dateUTC)
+      const mk = monthKeyIST(r.dateUTC)
       const id = `${mk.year}-${mk.label}`
       if (!byKey.has(id)) {
         const g = { id, label: mk.label, year: mk.year || season || '', races: [] }
@@ -81,7 +92,7 @@ export default function F1Calendar({ schedule, season, nextRound, onSelectRound 
             Season calendar
           </h2>
           <p className="mt-0.5 text-[12px] font-medium text-muted">
-            {list.length} rounds · Tap any completed race for results
+            {list.length} rounds · Tap any weekend for session timings (IST)
           </p>
         </div>
 
@@ -118,7 +129,7 @@ export default function F1Calendar({ schedule, season, nextRound, onSelectRound 
         <div className="mt-6 space-y-6">
           {groups.map((g) => (
             <div key={g.id}>
-              {/* Quiet typographic month overline (no duplicate card box) */}
+              {/* Quiet typographic month overline */}
               <div className="mb-2.5 flex items-baseline justify-between px-1">
                 <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted">
                   {g.label}
@@ -132,76 +143,121 @@ export default function F1Calendar({ schedule, season, nextRound, onSelectRound 
                 {g.races.map((r) => {
                   const isNext = nextRound != null && r.round === nextRound
                   const isDone = nextRound == null || r.round < nextRound
-                  const dp = dayParts(r.dateUTC)
+                  const isExpanded = expandedRound === r.round
+                  const dp = dayPartsIST(r.dateUTC)
 
                   return (
-                    <button
-                      key={`${r.round}-${r.name}`}
-                      type="button"
-                      disabled={!isDone}
-                      onClick={() => isDone && onSelectRound?.(r.round)}
-                      className={`group flex w-full items-center gap-3.5 px-4 py-4 text-left transition-colors sm:gap-4 sm:px-5 ${
-                        isNext
-                          ? 'bg-sage-tint/65'
-                          : isDone
-                            ? 'cursor-pointer hover:bg-sage/40'
-                            : 'cursor-default'
-                      }`}
-                    >
-                      {/* Date Column */}
-                      <div className="w-11 shrink-0 text-center">
-                        <p
-                          className={`font-display text-[19px] font-bold leading-none tabular-nums sm:text-[21px] ${
-                            isNext ? 'text-brand-strong' : isDone ? 'text-ink/80' : 'text-ink'
-                          }`}
-                        >
-                          {dp.day}
-                        </p>
-                        <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-muted">
-                          {dp.mon}
-                        </p>
-                      </div>
-
-                      <span className="h-8 w-px shrink-0 bg-hairline" />
-
-                      {/* Grand Prix Details */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="truncate text-[15px] font-semibold leading-snug text-ink">
-                            {r.name}
+                    <div key={`${r.round}-${r.name}`}>
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() =>
+                          setExpandedRound((cur) => (cur === r.round ? null : r.round))
+                        }
+                        className={`group flex w-full cursor-pointer items-center gap-3.5 px-4 py-4 text-left transition-colors sm:gap-4 sm:px-5 ${
+                          isNext
+                            ? 'bg-sage-tint/65 hover:bg-sage-tint'
+                            : isExpanded
+                              ? 'bg-sage/45'
+                              : 'hover:bg-sage/40'
+                        }`}
+                      >
+                        {/* Date Column (IST) */}
+                        <div className="w-11 shrink-0 text-center">
+                          <p
+                            className={`font-display text-[19px] font-bold leading-none tabular-nums sm:text-[21px] ${
+                              isNext
+                                ? 'text-brand-strong'
+                                : isDone
+                                  ? 'text-ink/80'
+                                  : 'text-ink'
+                            }`}
+                          >
+                            {dp.day}
                           </p>
-                          {r.hasSprint && (
-                            <span className="shrink-0 rounded-full bg-sage px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] text-ink">
-                              Sprint
+                          <p className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.08em] text-muted">
+                            {dp.mon}
+                          </p>
+                        </div>
+
+                        <span className="h-8 w-px shrink-0 bg-hairline" />
+
+                        {/* Grand Prix Details */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-[15px] font-semibold leading-snug text-ink">
+                              {r.name}
+                            </p>
+                            {r.hasSprint ? (
+                              <span className="shrink-0 rounded-full bg-sage px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] text-ink">
+                                Sprint
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-0.5 truncate text-[12px] font-medium text-muted">
+                            {r.circuit || r.locality}
+                          </p>
+                        </div>
+
+                        {/* Right Status + Expand Chevron */}
+                        <div className="flex shrink-0 items-center gap-2">
+                          {isNext ? (
+                            <span className="rounded-full bg-sage-leader/85 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.06em] text-brand-strong">
+                              Next
+                            </span>
+                          ) : (
+                            <span
+                              className={`font-display text-[11px] font-semibold ${
+                                isDone ? 'text-muted group-hover:text-ink' : 'text-muted/80'
+                              }`}
+                            >
+                              R{pad2(r.round)}
                             </span>
                           )}
+                          <span
+                            className={`text-muted transition-transform duration-200 group-hover:text-ink ${
+                              isExpanded ? 'rotate-180 text-ink' : ''
+                            }`}
+                          >
+                            <ChevronDown size={15} />
+                          </span>
                         </div>
-                        <p className="mt-0.5 truncate text-[12px] font-medium text-muted">
-                          {r.circuit || r.locality}
-                        </p>
-                      </div>
+                      </button>
 
-                      {/* Right Status / Action */}
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {isNext ? (
-                          <span className="rounded-full bg-sage-leader/85 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.06em] text-brand-strong">
-                            Next
-                          </span>
-                        ) : isDone ? (
-                          <span className="inline-flex items-center gap-1 font-display text-[11px] font-semibold text-muted transition-colors group-hover:text-ink">
-                            <span>R{pad2(r.round)}</span>
-                            <ChevronRight
-                              size={14}
-                              className="transition-transform group-hover:translate-x-0.5"
+                      <AnimatePresence initial={false}>
+                        {isExpanded ? (
+                          <motion.div
+                            key={`sessions-${r.round}`}
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: 'auto', opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={{ duration: 0.2, ease: 'easeOut' }}
+                            className="overflow-hidden border-t border-hairline/75"
+                          >
+                            <F1WeekendSessions
+                              race={r}
+                              nowMs={nowMs}
+                              highlightNext={isNext}
+                              variant="embedded"
+                              actionLabel={
+                                isDone
+                                  ? 'Race & Qualifying results'
+                                  : isNext && onOpenTelemetry
+                                    ? 'Pit wall telemetry'
+                                    : ''
+                              }
+                              onAction={
+                                isDone
+                                  ? () => onSelectRound?.(r.round)
+                                  : isNext
+                                    ? onOpenTelemetry
+                                    : null
+                              }
                             />
-                          </span>
-                        ) : (
-                          <span className="font-display text-[11px] font-semibold text-muted/80">
-                            R{pad2(r.round)}
-                          </span>
-                        )}
-                      </div>
-                    </button>
+                          </motion.div>
+                        ) : null}
+                      </AnimatePresence>
+                    </div>
                   )
                 })}
               </div>

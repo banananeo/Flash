@@ -27,6 +27,7 @@ import {
 // Latest-wins token for round fetches + one-deep queue so rapid calendar
 // taps are never silently dropped (old code early-returned while loading).
 let f1RoundSeq = 0
+let f1TelemSeq = 0
 export const useF1Store = create((set, get) => ({
   status: 'mock',
   error: null,
@@ -38,7 +39,7 @@ export const useF1Store = create((set, get) => ({
 
   // ---- schedule + next race ----
   schedule: MOCK_F1_SCHEDULE,
-  nextRace: null, // derived after first schedule fetch
+  nextRace: deriveNextRace(MOCK_F1_SCHEDULE),
 
   // ---- per-round session results ----
   resultsRound: '', // e.g. '13' — '' means not loaded yet (never 'last')
@@ -55,9 +56,15 @@ export const useF1Store = create((set, get) => ({
 
   fetchTelemetry: async (sessionCode = '') => {
     const code = String(sessionCode ?? get().telemetrySession ?? '').toUpperCase()
-    set({ telemetryLoading: true, telemetryError: null, ...(sessionCode !== undefined ? { telemetrySession: code } : {}) })
+    const mySeq = ++f1TelemSeq
+    set({
+      telemetryLoading: true,
+      telemetryError: null,
+      ...(sessionCode !== undefined ? { telemetrySession: code } : {}),
+    })
     try {
       const data = await fetchF1Telemetry(code)
+      if (mySeq !== f1TelemSeq) return
       set({
         telemetry: data,
         telemetryLoading: false,
@@ -65,6 +72,7 @@ export const useF1Store = create((set, get) => ({
         telemetryError: null,
       })
     } catch (e) {
+      if (mySeq !== f1TelemSeq) return
       set({
         telemetryLoading: false,
         telemetryError: e?.message || 'Telemetry unavailable right now',

@@ -53,7 +53,7 @@ export default function InstallPrompt() {
     <motion.div
       initial={{ y: 40, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      className="fixed bottom-24 left-6 right-6 z-40 flex items-center gap-3 rounded-[16px] border border-hairline bg-white px-4 py-3 text-ink shadow-lg lg:bottom-6 lg:left-auto lg:right-8 lg:w-80"
+      className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-6 right-6 z-40 flex items-center gap-3 rounded-[16px] border border-hairline bg-white px-4 py-3 text-ink shadow-lg lg:bottom-6 lg:left-auto lg:right-8 lg:w-80"
     >
       <p className="flex-1 text-[12px] font-medium leading-snug">
         Install <span className="font-display font-bold">flash</span> for instant briefings

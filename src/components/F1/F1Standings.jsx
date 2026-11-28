@@ -10,8 +10,6 @@ export default function F1Standings({ drivers, teams }) {
 
   const dRows = [...(drivers || [])].sort((a, b) => a.pos - b.pos)
   const tRows = [...(teams || [])].sort((a, b) => a.pos - b.pos)
-  const topDriverPts = dRows[0]?.points || 0
-  const topTeamPts = tRows[0]?.points || 0
 
   return (
     <div>
@@ -47,8 +45,7 @@ export default function F1Standings({ drivers, teams }) {
           })}
         </div>
 
-        <div className="flex items-center gap-5 pb-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
-          <span className="hidden sm:inline">Gap</span>
+        <div className="flex items-center pb-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
           <span className="w-11 text-right">Pts</span>
         </div>
       </div>
@@ -60,7 +57,6 @@ export default function F1Standings({ drivers, teams }) {
               {dRows.map((r, i) => {
                 const isLeader = i === 0
                 const isPodium = i < 3
-                const gap = r.gap != null ? r.gap : Math.max(0, topDriverPts - (r.points || 0))
 
                 return (
                   <div
@@ -108,21 +104,9 @@ export default function F1Standings({ drivers, teams }) {
                       </p>
                     </div>
 
-                    <div className="flex shrink-0 items-baseline gap-4">
-                      {isLeader ? (
-                        <span className="hidden rounded-full bg-sage-leader/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] text-brand-strong sm:inline-block">
-                          Leader
-                        </span>
-                      ) : gap > 0 ? (
-                        <span className="hidden font-display text-[12px] font-medium tabular-nums text-muted sm:inline">
-                          −{gap}
-                        </span>
-                      ) : null}
-
-                      <span className="w-11 text-right font-display text-[16px] font-bold tabular-nums text-ink">
-                        {r.points}
-                      </span>
-                    </div>
+                    <span className="w-11 shrink-0 text-right font-display text-[16px] font-bold tabular-nums text-ink">
+                      {r.points}
+                    </span>
                   </div>
                 )
               })}
@@ -139,14 +123,12 @@ export default function F1Standings({ drivers, teams }) {
             {tRows.map((r, i) => {
               const isLeader = i === 0
               const isPodium = i < 3
-              const gap = r.gap != null ? r.gap : Math.max(0, topTeamPts - (r.points || 0))
-              const barPct = topTeamPts > 0 ? Math.max(4, Math.round((r.points / topTeamPts) * 100)) : 0
               const accent = teamColour(r.colour)
 
               return (
                 <div
                   key={r.team || i}
-                  className={`flex items-center gap-3.5 px-4 py-4 transition-colors sm:gap-4 sm:px-6 ${
+                  className={`flex items-center gap-3.5 px-4 py-3.5 transition-colors sm:gap-4 sm:px-6 sm:py-4 ${
                     isLeader ? 'bg-sage-tint/55' : 'hover:bg-sage/35'
                   }`}
                 >
@@ -163,7 +145,7 @@ export default function F1Standings({ drivers, teams }) {
                   </span>
 
                   <span
-                    className="h-8 w-[3px] shrink-0 rounded-full"
+                    className="h-6 w-[3px] shrink-0 rounded-full"
                     style={{ backgroundColor: accent }}
                   />
 
@@ -178,29 +160,11 @@ export default function F1Standings({ drivers, teams }) {
                         </span>
                       )}
                     </div>
-                    <div className="mt-2 h-[3px] w-full max-w-[220px] overflow-hidden rounded-full bg-sage">
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${barPct}%`, backgroundColor: accent }}
-                      />
-                    </div>
                   </div>
 
-                  <div className="flex shrink-0 items-baseline gap-4">
-                    {isLeader ? (
-                      <span className="hidden rounded-full bg-sage-leader/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] text-brand-strong sm:inline-block">
-                        Leader
-                      </span>
-                    ) : gap > 0 ? (
-                      <span className="hidden font-display text-[12px] font-medium tabular-nums text-muted sm:inline">
-                        −{gap}
-                      </span>
-                    ) : null}
-
-                    <span className="w-11 text-right font-display text-[16px] font-bold tabular-nums text-ink">
-                      {r.points}
-                    </span>
-                  </div>
+                  <span className="w-11 shrink-0 text-right font-display text-[16px] font-bold tabular-nums text-ink">
+                    {r.points}
+                  </span>
                 </div>
               )
             })}

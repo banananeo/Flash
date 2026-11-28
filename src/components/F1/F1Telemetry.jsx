@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { CloudRain, Pause, Play, RefreshCw, Sun, Volume2 } from 'lucide-react'
 import { useF1Store } from '../../store/useF1Store'
-import { countdownParts, getTelemetryWeekendState } from '../../lib/f1'
+import {
+  countdownParts,
+  formatF1DatePartsIST,
+  formatF1DateTimeIST,
+  formatF1TimeIST,
+  getTelemetryWeekendState,
+} from '../../lib/f1'
 import { safeHttpUrl } from '../../lib/safeUrl'
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -95,19 +101,12 @@ function shortSessionLabel(s) {
   return s?.name || 'Session'
 }
 
-function fmtLocalSession(dateUTC) {
-  if (!dateUTC) return { day: '', time: '' }
-  try {
-    const d = dateUTC instanceof Date ? dateUTC : new Date(dateUTC)
-    const day = d.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short' })
-    const time = d.toLocaleTimeString(undefined, {
-      hour: 'numeric',
-      minute: '2-digit',
-      timeZoneName: 'short',
-    })
-    return { day, time }
-  } catch {
-    return { day: '', time: '' }
+function fmtSessionIST(dateUTC, hasTime = true) {
+  const pts = formatF1DatePartsIST(dateUTC)
+  if (!pts) return { day: '', time: '' }
+  return {
+    day: pts.dateShort,
+    time: formatF1TimeIST(dateUTC, { hasTime }),
   }
 }
 
@@ -181,7 +180,8 @@ export default function F1Telemetry() {
 
   // ==================== BETWEEN RACE WEEKENDS (>3H AFTER PREVIOUS RACE) ====================
   if (!weekendState.isOpen) {
-    const { nextWeekend, targetDateUTC, targetLabel, weekendSessions } = weekendState
+    const { nextWeekend, targetDateUTC, targetHasTime, targetLabel, weekendSessions } =
+      weekendState
     const countdown = targetDateUTC ? countdownParts(targetDateUTC.getTime(), nowMs) : null
     const flag = COUNTRY_FLAG[nextWeekend?.country] || ''
     const raceTitle =
@@ -195,7 +195,7 @@ export default function F1Telemetry() {
     ]
       .filter(Boolean)
       .join(' · ')
-    const targetFmt = fmtLocalSession(targetDateUTC)
+    const targetFmt = fmtSessionIST(targetDateUTC, targetHasTime ?? true)
 
     return (
       <div className="space-y-5">
@@ -293,29 +293,27 @@ export default function F1Telemetry() {
               )}
             </div>
 
-            {/* Weekend Session Timetable */}
+            {/* Weekend Session Timetable (IST) */}
             {weekendSessions.length > 0 && (
               <div className="overflow-hidden rounded-[22px] border border-hairline bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
                 <div className="flex items-center justify-between border-b border-hairline px-4 py-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted sm:px-6">
                   <span>Weekend Schedule</span>
-                  <span>Local Time</span>
+                  <span className="font-display text-brand-strong">IST</span>
                 </div>
                 <div className="divide-y divide-hairline/70">
                   {weekendSessions.map((ws, idx) => {
-                    const fmt = fmtLocalSession(ws.dateUTC)
+                    const fmt = fmtSessionIST(ws.dateUTC, ws.hasTime ?? true)
                     const isFirst = idx === 0
                     return (
                       <div
                         key={`${ws.code}-${idx}`}
-                        className={`flex items-center justify-between gap-3 px-4 py-3.5 sm:px-6 ${
-                          isFirst ? 'bg-sage-tint/45' : ''
-                        }`}
+                        className={`flex items-center justify-between gap-3 px-4 py-3.5 sm:px-6 ${isFirst ? 'bg-sage-tint/45' : ''
+                          }`}
                       >
                         <div className="flex items-center gap-2.5">
                           <span
-                            className={`h-2 w-2 rounded-full ${
-                              isFirst ? 'bg-pulse' : 'bg-hairline-soft'
-                            }`}
+                            className={`h-2 w-2 rounded-full ${isFirst ? 'bg-pulse' : 'bg-hairline-soft'
+                              }`}
                           />
                           <span className="text-[14px] font-semibold text-ink">{ws.label}</span>
                         </div>
@@ -421,13 +419,12 @@ export default function F1Telemetry() {
                 key={s.code}
                 type="button"
                 onClick={() => fetchTelemetry(s.code)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] transition-colors ${
-                  isSelected
-                    ? 'bg-ink font-semibold text-white'
-                    : isUpcoming
-                      ? 'bg-sage/60 font-medium text-muted/65 hover:text-ink'
-                      : 'bg-sage font-medium text-muted hover:text-ink'
-                }`}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] transition-colors ${isSelected
+                  ? 'bg-ink font-semibold text-white'
+                  : isUpcoming
+                    ? 'bg-sage/60 font-medium text-muted/65 hover:text-ink'
+                    : 'bg-sage font-medium text-muted hover:text-ink'
+                  }`}
               >
                 {isLive && <span className="h-1.5 w-1.5 rounded-full bg-live" />}
                 <span>{shortSessionLabel(s)}</span>
@@ -459,9 +456,8 @@ export default function F1Telemetry() {
               role="tab"
               aria-selected={isAct}
               onClick={() => setSubTab(t.id)}
-              className={`relative pb-3 text-[14px] transition-colors ${
-                isAct ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
-              }`}
+              className={`relative pb-3 text-[14px] transition-colors ${isAct ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
+                }`}
             >
               {t.label}
               {isAct && (
@@ -489,7 +485,12 @@ export default function F1Telemetry() {
           <p className="text-[15px] font-semibold text-ink">
             {active?.name || 'Session'} has not started yet
           </p>
-          <p className="mt-1 text-[12.5px] text-muted">
+          {active?.date ? (
+            <p className="mt-1 font-display text-[12.5px] font-medium tabular-nums text-brand-strong">
+              Starts {formatF1DateTimeIST(active.date)}
+            </p>
+          ) : null}
+          <p className="mt-1.5 text-[12.5px] text-muted">
             Select a completed or active session above to inspect lap times, sectors, and stints.
           </p>
         </div>
@@ -506,15 +507,13 @@ export default function F1Telemetry() {
               return (
                 <div
                   key={d.num || d.acro || idx}
-                  className={`flex items-center justify-between gap-3 px-4 py-3.5 transition-colors sm:px-6 ${
-                    isLeader ? 'bg-sage-tint/55' : 'hover:bg-sage/35'
-                  }`}
+                  className={`flex items-center justify-between gap-3 px-4 py-3.5 transition-colors sm:px-6 ${isLeader ? 'bg-sage-tint/55' : 'hover:bg-sage/35'
+                    }`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <span
-                      className={`w-6 shrink-0 font-display text-[12.5px] tabular-nums ${
-                        isLeader ? 'font-bold text-brand-strong' : 'font-medium text-muted'
-                      }`}
+                      className={`w-6 shrink-0 font-display text-[12.5px] tabular-nums ${isLeader ? 'font-bold text-brand-strong' : 'font-medium text-muted'
+                        }`}
                     >
                       {pad2(d.pos || idx + 1)}
                     </span>
@@ -579,7 +578,8 @@ export default function F1Telemetry() {
 
                   <div className="shrink-0 text-right font-display tabular-nums">
                     <p className="text-[13.5px] font-bold text-ink sm:text-[14px]">
-                      {d.bestLapDisplay || d.statusText || '—'}
+                      {d.bestLapDisplay ||
+                        (d.statusText && d.statusText !== 'Classified' ? d.statusText : 'No time')}
                     </p>
                     <p className="mt-0.5 text-[11px] font-medium text-muted">
                       {d.gapDisplay
@@ -664,11 +664,10 @@ export default function F1Telemetry() {
                       key={clip.id}
                       type="button"
                       onClick={() => toggleAudio(clip)}
-                      className={`flex items-center justify-between gap-3 rounded-[14px] border px-3.5 py-2.5 text-left transition-colors ${
-                        isPlaying
-                          ? 'border-pulse/40 bg-sage-tint text-ink'
-                          : 'border-hairline bg-white hover:bg-sage/45'
-                      }`}
+                      className={`flex items-center justify-between gap-3 rounded-[14px] border px-3.5 py-2.5 text-left transition-colors ${isPlaying
+                        ? 'border-pulse/40 bg-sage-tint text-ink'
+                        : 'border-hairline bg-white hover:bg-sage/45'
+                        }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span
@@ -683,9 +682,8 @@ export default function F1Telemetry() {
                         </div>
                       </div>
                       <span
-                        className={`grid h-7 w-7 shrink-0 place-items-center rounded-full transition-colors ${
-                          isPlaying ? 'bg-pulse text-white' : 'bg-sage text-ink'
-                        }`}
+                        className={`grid h-7 w-7 shrink-0 place-items-center rounded-full transition-colors ${isPlaying ? 'bg-pulse text-white' : 'bg-sage text-ink'
+                          }`}
                       >
                         {isPlaying ? <Pause size={12} /> : <Play size={12} />}
                       </span>

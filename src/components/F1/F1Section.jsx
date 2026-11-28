@@ -123,7 +123,7 @@ export default function F1Section() {
             schedule={schedule}
             season={season}
             compact={tab !== 'standings'}
-            onOpenCalendar={() => setTab('calendar')}
+            onOpenTelemetry={() => setTab('telemetry')}
           />
         </div>
       )}
@@ -165,6 +165,7 @@ export default function F1Section() {
                   season={season}
                   nextRound={nextRace?.round}
                   onSelectRound={goResults}
+                  onOpenTelemetry={() => setTab('telemetry')}
                 />
               )}
               {tab === 'results' && (

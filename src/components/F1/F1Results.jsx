@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowUpRight } from 'lucide-react'
+import { formatF1DatePartsIST, formatF1DateTimeIST } from '../../lib/f1'
 import { useF1Store } from '../../store/useF1Store'
 import { TyreBadge } from './F1Telemetry'
 
@@ -9,17 +10,8 @@ const teamColour = (c) => `#${String(c || '64748B').replace(/^#/, '')}`
 
 function fmtRaceMeta(schedule, round, circuit) {
   const hit = (schedule || []).find((r) => String(r.round) === String(round))
-  let dateStr = ''
-  if (hit?.dateUTC) {
-    try {
-      const d = new Date(hit.dateUTC)
-      const dd = String(d.getUTCDate()).padStart(2, '0')
-      const mon = d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }).toUpperCase()
-      dateStr = `${dd} ${mon}`
-    } catch {
-      /* ignore */
-    }
-  }
+  const pts = formatF1DatePartsIST(hit?.dateUTC)
+  const dateStr = pts ? `${pts.day} ${pts.monUpper}` : ''
   return [round ? `ROUND ${round}` : '', hit?.locality || circuit || hit?.circuit, dateStr]
     .filter(Boolean)
     .join(' · ')
@@ -46,6 +38,7 @@ function parseLapSeconds(str) {
 // Session Results — Race, Qualifying & Practice
 export default function F1Results({ nextRound, onOpenTelemetry }) {
   const [mode, setMode] = useState('race') // race | qualifying | practice
+  const [nowMs] = useState(() => Date.now())
   const schedule = useF1Store((s) => s.schedule)
   const resultsRound = useF1Store((s) => s.resultsRound)
   const raceResults = useF1Store((s) => s.raceResults)
@@ -61,20 +54,35 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
     ? []
     : (telemetry?.sessions || []).filter((s) => ['FP1', 'FP2', 'FP3'].includes(s.code))
   const practiceDrivers = telemetry?.telemetryClosed ? [] : telemetry?.drivers || []
+  const activePracticeUpcoming =
+    telemetry?.activeSession?.status === 'upcoming' ? telemetry.activeSession : null
 
-  const doneRounds = useMemo(
-    () =>
-      [...(schedule || [])]
-        .filter((r) => nextRound == null || r.round < nextRound)
-        .sort((a, b) => b.round - a.round),
-    [schedule, nextRound],
-  )
+  const doneRounds = useMemo(() => {
+    return [...(schedule || [])]
+      .filter((r) => {
+        if (nextRound == null || r.round < nextRound) return true
+        if (r.round === nextRound) {
+          const qMs = r.sessions?.quali instanceof Date ? r.sessions.quali.getTime() : NaN
+          const rMs = r.dateUTC instanceof Date ? r.dateUTC.getTime() : NaN
+          return (Number.isFinite(qMs) && nowMs >= qMs) || (Number.isFinite(rMs) && nowMs >= rMs)
+        }
+        return false
+      })
+      .sort((a, b) => b.round - a.round)
+  }, [schedule, nextRound, nowMs])
 
   const data = mode === 'qualifying' ? qualiResults : raceResults
   const rows = useMemo(() => data?.rows || [], [data])
   const winner = rows[0] || null
   const rest = rows.slice(1)
   const activeRound = data?.round || resultsRound
+  const isPracticeMode = mode === 'practice'
+  const headerMeta = isPracticeMode
+    ? [telemetry?.location, telemetry?.country, 'WEEKEND PRACTICE'].filter(Boolean).join(' · ').toUpperCase()
+    : fmtRaceMeta(schedule, activeRound, data?.circuit)
+  const headerTitle = isPracticeMode
+    ? telemetry?.meetingName || data?.raceName || 'Weekend Practice'
+    : data?.raceName || 'Latest Grand Prix'
 
   // Identify overall fastest lap holder in Race mode
   const fastestDriverAcro = useMemo(() => {
@@ -97,14 +105,14 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-muted">
-            {fmtRaceMeta(schedule, activeRound, data?.circuit)}
+            {headerMeta}
           </p>
           <h2 className="mt-1.5 text-[22px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[25px]">
-            {data?.raceName || 'Latest Grand Prix'}
+            {headerTitle}
           </h2>
         </div>
 
-        {doneRounds.length > 0 && (
+        {!isPracticeMode && doneRounds.length > 0 && (
           <select
             aria-label="Select round"
             value={resultsRound || ''}
@@ -144,9 +152,8 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
               role="tab"
               aria-selected={active}
               onClick={() => setMode(t.id)}
-              className={`relative pb-3 text-[14px] transition-colors ${
-                active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
-              }`}
+              className={`relative pb-3 text-[14px] transition-colors ${active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
+                }`}
             >
               {t.label}
               {active && (
@@ -174,10 +181,10 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
               {(practiceSessions.length
                 ? practiceSessions
                 : [
-                    { code: 'FP1', name: 'FP1' },
-                    { code: 'FP2', name: 'FP2' },
-                    { code: 'FP3', name: 'FP3' },
-                  ]
+                  { code: 'FP1', name: 'FP1' },
+                  { code: 'FP2', name: 'FP2' },
+                  { code: 'FP3', name: 'FP3' },
+                ]
               ).map((ps) => {
                 const isAct = telemetry?.activeSession?.code === ps.code
                 return (
@@ -185,11 +192,10 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
                     key={ps.code}
                     type="button"
                     onClick={() => fetchTelemetry(ps.code)}
-                    className={`rounded-full px-3 py-1 text-[12px] transition-colors ${
-                      isAct
-                        ? 'bg-white font-semibold text-ink shadow-sm'
-                        : 'font-medium text-muted hover:text-ink'
-                    }`}
+                    className={`rounded-full px-3 py-1 text-[12px] transition-colors ${isAct
+                      ? 'bg-white font-semibold text-ink shadow-sm'
+                      : 'font-medium text-muted hover:text-ink'
+                      }`}
                   >
                     {ps.code || ps.name}
                   </button>
@@ -213,7 +219,20 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
             <div className="h-[240px] animate-pulse rounded-[22px] border border-hairline bg-white" />
           ) : !practiceDrivers.length ? (
             <div className="rounded-[22px] border border-hairline bg-white p-6 text-center text-[13px] text-muted">
-              No practice laps recorded for this session yet.
+              {activePracticeUpcoming ? (
+                <>
+                  <p className="font-semibold text-ink">
+                    {activePracticeUpcoming.name || activePracticeUpcoming.code} has not started yet
+                  </p>
+                  {activePracticeUpcoming.date ? (
+                    <p className="mt-1 font-display text-[12px] tabular-nums text-muted">
+                      Scheduled for {formatF1DateTimeIST(activePracticeUpcoming.date)}
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                'No practice laps recorded for this session yet.'
+              )}
             </div>
           ) : (
             <div className="overflow-hidden rounded-[22px] border border-hairline bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
@@ -335,11 +354,17 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
                     (r.acro === fastestDriverAcro || r.name === fastestDriverAcro)
                   const koStage =
                     mode === 'qualifying'
-                      ? !r.q2
-                        ? 'Q1'
-                        : !r.q3
-                          ? 'Q2'
-                          : ''
+                      ? r.q1
+                        ? !r.q2
+                          ? 'Q1'
+                          : !r.q3
+                            ? 'Q2'
+                            : ''
+                        : r.pos >= 17
+                          ? 'Q1'
+                          : r.pos >= 11
+                            ? 'Q2'
+                            : ''
                       : ''
 
                   return (
@@ -348,9 +373,8 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
                       className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-sage/35 sm:gap-4 sm:px-6"
                     >
                       <span
-                        className={`w-7 shrink-0 font-display text-[12.5px] tabular-nums ${
-                          isClassified ? 'font-medium text-muted' : 'font-semibold text-muted/70'
-                        }`}
+                        className={`w-7 shrink-0 font-display text-[12.5px] tabular-nums ${isClassified ? 'font-medium text-muted' : 'font-semibold text-muted/70'
+                          }`}
                       >
                         {posLabel}
                       </span>
@@ -386,17 +410,15 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
 
                       <div className="flex shrink-0 items-baseline gap-3 font-display tabular-nums">
                         <span
-                          className={`text-[13px] ${
-                            isClassified ? 'font-semibold text-ink' : 'font-medium text-muted'
-                          }`}
+                          className={`text-[13px] ${isClassified ? 'font-semibold text-ink' : 'font-medium text-muted'
+                            }`}
                         >
                           {rightVal}
                         </span>
                         {mode === 'race' && (
                           <span
-                            className={`hidden w-9 text-right text-[12px] sm:inline ${
-                              r.points > 0 ? 'font-bold text-brand-strong' : 'text-muted/50'
-                            }`}
+                            className={`hidden w-9 text-right text-[12px] sm:inline ${r.points > 0 ? 'font-bold text-brand-strong' : 'text-muted/50'
+                              }`}
                           >
                             {r.points > 0 ? `+${r.points}` : '—'}
                           </span>
