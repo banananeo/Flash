@@ -19,6 +19,7 @@ const F1_TABS = [
 export default function F1Section() {
   const [tab, setTab] = useState('standings') // standings | calendar | results | telemetry
   const status = useF1Store((s) => s.status)
+  const source = useF1Store((s) => s.source)
   const error = useF1Store((s) => s.error)
   const driverStandings = useF1Store((s) => s.driverStandings)
   const teamStandings = useF1Store((s) => s.teamStandings)
@@ -49,17 +50,17 @@ export default function F1Section() {
     setSyncing(true)
     try {
       await Promise.allSettled([
-        fetchF1(),
-        fetchSchedule(),
-        tab === 'results' ? fetchRound() : Promise.resolve(),
-        tab === 'telemetry' ? fetchTelemetry() : Promise.resolve(),
+        fetchF1({ force: true }),
+        fetchSchedule({ force: true }),
+        fetchRound(undefined, { force: true }),
+        tab === 'telemetry' ? fetchTelemetry(undefined, { force: true }) : Promise.resolve(),
       ])
     } finally {
       setSyncing(false)
     }
   }
 
-  const isLoadingInitial = status === 'loading' && !driverStandings?.length
+  const isLoadingInitial = status === 'loading' && source === 'mock'
 
   return (
     <section className="mx-auto w-full max-w-[460px] px-6 pb-28 pt-2 sm:max-w-[620px] lg:max-w-[860px] lg:pt-8">

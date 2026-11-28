@@ -18,16 +18,15 @@ import {
   MOCK_F1_QUALI,
 } from '../data/mockF1'
 
-// F1 section (Jolpica Ergast-compatible API): standings + schedule +
-// per-round race/qualifying results.
-// status: mock | loading | live | error — failures keep last-good (or mock)
-// data visible with an explanatory banner. Memo-cached in lib
-// (standings 1h, schedule 24h, results 15min).
+// F1 section (Jolpica + ESPN real-time fallback): standings + schedule +
+// per-round race/qualifying results + pit wall telemetry.
+// status: mock | loading | live | error — failures keep last-good (or fallback)
+// data visible with an explanatory banner.
 
-// Latest-wins token for round fetches + one-deep queue so rapid calendar
-// taps are never silently dropped (old code early-returned while loading).
+let f1StandingsSeq = 0
 let f1RoundSeq = 0
 let f1TelemSeq = 0
+
 export const useF1Store = create((set, get) => ({
   status: 'mock',
   error: null,
@@ -42,7 +41,7 @@ export const useF1Store = create((set, get) => ({
   nextRace: deriveNextRace(MOCK_F1_SCHEDULE),
 
   // ---- per-round session results ----
-  resultsRound: '', // e.g. '13' — '' means not loaded yet (never 'last')
+  resultsRound: '', // e.g. '21' — '' means not loaded yet (never 'last')
   raceResults: MOCK_F1_RESULTS,
   qualiResults: MOCK_F1_QUALI,
   resultsLoading: false,
@@ -54,7 +53,7 @@ export const useF1Store = create((set, get) => ({
   telemetrySession: '', // '' = auto (live or latest completed session)
   telemetryError: null,
 
-  fetchTelemetry: async (sessionCode = '') => {
+  fetchTelemetry: async (sessionCode, { force = false } = {}) => {
     const code = String(sessionCode ?? get().telemetrySession ?? '').toUpperCase()
     const mySeq = ++f1TelemSeq
     set({
@@ -63,7 +62,7 @@ export const useF1Store = create((set, get) => ({
       ...(sessionCode !== undefined ? { telemetrySession: code } : {}),
     })
     try {
-      const data = await fetchF1Telemetry(code)
+      const data = await fetchF1Telemetry(code, { force })
       if (mySeq !== f1TelemSeq) return
       set({
         telemetry: data,
@@ -80,15 +79,22 @@ export const useF1Store = create((set, get) => ({
     }
   },
 
-  fetchF1: async () => {
-    if (get().status === 'loading') return
+  fetchF1: async ({ force = false } = {}) => {
+    if (!force && get().status === 'loading') return
+    const mySeq = ++f1StandingsSeq
     set({ status: get().source === 'live' ? 'live' : 'loading', error: null })
     try {
       // allSettled: one failing table must not discard the other's success
-      const [dRes, tRes] = await Promise.allSettled([fetchDriverStandings(), fetchTeamStandings()])
+      const [dRes, tRes] = await Promise.allSettled([
+        fetchDriverStandings({ force }),
+        fetchTeamStandings({ force }),
+      ])
+      if (mySeq !== f1StandingsSeq) return
       const d = dRes.status === 'fulfilled' ? dRes.value : null
       const t = tRes.status === 'fulfilled' ? tRes.value : null
-      if (!d && !t) throw new Error('F1 unreachable — showing last data')
+      if (!d?.rows?.length && !t?.rows?.length) {
+        throw new Error('F1 unreachable — showing last data')
+      }
       set((st) => ({
         status: 'live',
         error: null,
@@ -99,6 +105,7 @@ export const useF1Store = create((set, get) => ({
         round: d?.round || t?.round || st.round,
       }))
     } catch (e) {
+      if (mySeq !== f1StandingsSeq) return
       set({
         status: get().source === 'live' ? 'live' : 'mock',
         error: e?.message || 'F1 unreachable — showing last data',
@@ -108,12 +115,14 @@ export const useF1Store = create((set, get) => ({
 
   retryNow: () => {
     set({ status: get().source === 'live' ? 'live' : 'mock' })
-    get().fetchF1()
+    get().fetchF1({ force: true })
+    get().fetchSchedule({ force: true })
+    get().fetchRound(undefined, { force: true })
   },
 
-  fetchSchedule: async () => {
+  fetchSchedule: async ({ force = false } = {}) => {
     try {
-      const s = await fetchSchedule()
+      const s = await fetchSchedule({ force })
       if (s.races.length) {
         set((st) => ({
           schedule: s.races,
@@ -123,35 +132,75 @@ export const useF1Store = create((set, get) => ({
         }))
       }
     } catch {
-      // schedule failures are silent — countdown/calendar fall back to mocks
-      // and the standings error banner (if any) already explains state.
       set((st) => ({ nextRace: st.nextRace ?? deriveNextRace(st.schedule) }))
     }
   },
 
   // Load race + qualifying for one round (default: latest completed round).
-  fetchRound: async (round) => {
+  fetchRound: async (round, { force = false } = {}) => {
     const r = String(round || get().resultsRound || 'last')
-    // queue the newest request instead of dropping it on the floor
-    if (get().resultsLoading) {
+    if (get().resultsLoading && !force) {
       set({ pendingRound: r })
       return
     }
     const mySeq = ++f1RoundSeq
-    set({ resultsLoading: true, pendingRound: null })
+    const numericReq = /^\d+$/.test(r) ? r : ''
+    set((st) => ({
+      resultsLoading: true,
+      pendingRound: null,
+      ...(numericReq ? { resultsRound: numericReq } : st.resultsRound ? {} : {}),
+    }))
     try {
-      const [race, quali] = await Promise.all([fetchRoundResults(r), fetchRoundQualifying(r)])
-      if (mySeq !== f1RoundSeq) return // a newer round won the race
-      // always store a resolved numeric round so calendar/select string
-      // compares match — never the literal 'last'
-      const resolved = race.round || quali.round || (/^\d+$/.test(r) ? r : '')
-      set((st) => ({
-        resultsLoading: false,
-        resultsRound: resolved || st.resultsRound,
-        raceResults: race.rows.length ? race : st.raceResults,
-        qualiResults: quali.rows.length ? quali : st.qualiResults,
-        source: 'live',
-      }))
+      let [race, quali] = await Promise.all([
+        fetchRoundResults(r, { force }),
+        fetchRoundQualifying(r, { force }),
+      ])
+      if (mySeq !== f1RoundSeq) return
+
+      // On Saturday post-qualifying when r === 'last', race ('last') is the previous GP
+      // while quali ('last') may already be the new weekend's qualifying. Keep both tabs
+      // aligned to the same Grand Prix round.
+      if (r === 'last' && race.round && quali.round && race.round !== quali.round) {
+        try {
+          const syncedQuali = await fetchRoundQualifying(race.round, { force })
+          if (mySeq !== f1RoundSeq) return
+          if (syncedQuali?.rows?.length) quali = syncedQuali
+        } catch {
+          // ignore — handled below
+        }
+      }
+
+      const resolved = race.round || quali.round || numericReq
+      const schedHit = (get().schedule || []).find((sr) => String(sr.round) === String(resolved))
+
+      set((st) => {
+        const fallbackMeta = {
+          season: race.season || quali.season || st.season,
+          round: resolved || st.resultsRound,
+          raceName: race.raceName || quali.raceName || schedHit?.name || '',
+          circuit: race.circuit || quali.circuit || schedHit?.circuit || '',
+        }
+
+        const nextRaceResults = race.rows.length
+          ? race
+          : resolved && String(st.raceResults?.round) !== String(resolved)
+            ? { ...fallbackMeta, rows: [] }
+            : st.raceResults
+
+        const nextQualiResults = quali.rows.length
+          ? quali
+          : resolved && String(st.qualiResults?.round) !== String(resolved)
+            ? { ...fallbackMeta, rows: [] }
+            : st.qualiResults
+
+        return {
+          resultsLoading: false,
+          resultsRound: resolved || st.resultsRound,
+          raceResults: nextRaceResults,
+          qualiResults: nextQualiResults,
+          source: 'live',
+        }
+      })
     } catch {
       if (mySeq !== f1RoundSeq) return
       set({ resultsLoading: false })

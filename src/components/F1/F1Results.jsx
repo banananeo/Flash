@@ -7,6 +7,7 @@ import { TyreBadge } from './F1Telemetry'
 
 const pad2 = (n) => String(n).padStart(2, '0')
 const teamColour = (c) => `#${String(c || '64748B').replace(/^#/, '')}`
+const PRACTICE_CODES = ['FP1', 'FP2', 'FP3']
 
 function fmtRaceMeta(schedule, round, circuit) {
   const hit = (schedule || []).find((r) => String(r.round) === String(round))
@@ -21,6 +22,18 @@ function fmtRaceMeta(schedule, round, circuit) {
 function shortRaceOption(r) {
   const place = r.locality || r.country || String(r.name || '').replace(/\s*Grand Prix$/i, '')
   return place ? `R${r.round} · ${place}` : `R${r.round}`
+}
+
+function formatPosBadge(r, isClassified) {
+  if (isClassified) return pad2(r.pos)
+  const pt = String(r.posText || '').trim().toUpperCase()
+  if (pt === 'R' || pt === 'DNF') return 'DNF'
+  if (pt === 'W' || pt === 'DNS') return 'DNS'
+  if (pt === 'D' || pt === 'DSQ') return 'DSQ'
+  if (pt === 'F' || pt === 'DNQ') return 'DNQ'
+  if (pt === 'E') return 'EX'
+  if (pt === 'N') return 'NC'
+  return pt || 'DNF'
 }
 
 function parseLapSeconds(str) {
@@ -49,13 +62,28 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
   const telemetryLoading = useF1Store((s) => s.telemetryLoading)
   const fetchTelemetry = useF1Store((s) => s.fetchTelemetry)
 
-  // Only show practice telemetry when it belongs to an active race weekend
+  // Only show practice telemetry when it belongs to an active race weekend AND a practice session
   const practiceSessions = telemetry?.telemetryClosed
     ? []
-    : (telemetry?.sessions || []).filter((s) => ['FP1', 'FP2', 'FP3'].includes(s.code))
-  const practiceDrivers = telemetry?.telemetryClosed ? [] : telemetry?.drivers || []
+    : (telemetry?.sessions || []).filter((s) => PRACTICE_CODES.includes(s.code))
+  const isPracticeActive = PRACTICE_CODES.includes(telemetry?.activeSession?.code)
+  const practiceDrivers =
+    telemetry?.telemetryClosed || !isPracticeActive ? [] : telemetry?.drivers || []
   const activePracticeUpcoming =
-    telemetry?.activeSession?.status === 'upcoming' ? telemetry.activeSession : null
+    isPracticeActive && telemetry?.activeSession?.status === 'upcoming'
+      ? telemetry.activeSession
+      : null
+
+  const handleModeChange = (nextMode) => {
+    setMode(nextMode)
+    if (nextMode === 'practice' && !telemetry?.telemetryClosed && !isPracticeActive) {
+      const target =
+        [...practiceSessions].reverse().find((s) => s.status === 'live' || s.status === 'finished') ||
+        practiceSessions[0] ||
+        { code: 'FP1' }
+      fetchTelemetry(target.code)
+    }
+  }
 
   const doneRounds = useMemo(() => {
     return [...(schedule || [])]
@@ -72,17 +100,29 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
   }, [schedule, nextRound, nowMs])
 
   const data = mode === 'qualifying' ? qualiResults : raceResults
-  const rows = useMemo(() => data?.rows || [], [data])
+  const selectedRound = String(resultsRound || data?.round || '')
+  const dataMatchesSelected = !selectedRound || String(data?.round || '') === selectedRound
+  const rows = useMemo(
+    () => (dataMatchesSelected ? data?.rows || [] : []),
+    [data, dataMatchesSelected],
+  )
   const winner = rows[0] || null
   const rest = rows.slice(1)
-  const activeRound = data?.round || resultsRound
+
+  const schedHit = useMemo(
+    () => (schedule || []).find((r) => String(r.round) === selectedRound),
+    [schedule, selectedRound],
+  )
   const isPracticeMode = mode === 'practice'
   const headerMeta = isPracticeMode
-    ? [telemetry?.location, telemetry?.country, 'WEEKEND PRACTICE'].filter(Boolean).join(' · ').toUpperCase()
-    : fmtRaceMeta(schedule, activeRound, data?.circuit)
+    ? [telemetry?.location, telemetry?.country, 'WEEKEND PRACTICE']
+        .filter(Boolean)
+        .join(' · ')
+        .toUpperCase()
+    : fmtRaceMeta(schedule, selectedRound, dataMatchesSelected ? data?.circuit : schedHit?.circuit)
   const headerTitle = isPracticeMode
-    ? telemetry?.meetingName || data?.raceName || 'Weekend Practice'
-    : data?.raceName || 'Latest Grand Prix'
+    ? telemetry?.meetingName || schedHit?.name || data?.raceName || 'Weekend Practice'
+    : (dataMatchesSelected && data?.raceName) || schedHit?.name || data?.raceName || 'Latest Grand Prix'
 
   // Identify overall fastest lap holder in Race mode
   const fastestDriverAcro = useMemo(() => {
@@ -115,17 +155,17 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
         {!isPracticeMode && doneRounds.length > 0 && (
           <select
             aria-label="Select round"
-            value={resultsRound || ''}
+            value={selectedRound}
             onChange={(e) => fetchRound(e.target.value || 'last')}
             className="h-8 shrink-0 rounded-full border border-hairline bg-white px-3.5 font-display text-[12px] font-semibold text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-2 focus:ring-pulse"
           >
-            {!resultsRound && <option value="">Latest</option>}
-            {!!resultsRound &&
-              !doneRounds.some((r) => String(r.round) === String(resultsRound)) && (
-                <option value={resultsRound}>R{resultsRound}</option>
+            {!selectedRound && <option value="">Latest</option>}
+            {!!selectedRound &&
+              !doneRounds.some((r) => String(r.round) === selectedRound) && (
+                <option value={selectedRound}>R{selectedRound}</option>
               )}
             {doneRounds.map((r) => (
-              <option key={r.round} value={r.round}>
+              <option key={r.round} value={String(r.round)}>
                 {shortRaceOption(r)}
               </option>
             ))}
@@ -151,9 +191,10 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setMode(t.id)}
-              className={`relative pb-3 text-[14px] transition-colors ${active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
-                }`}
+              onClick={() => handleModeChange(t.id)}
+              className={`relative pb-3 text-[14px] transition-colors ${
+                active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
+              }`}
             >
               {t.label}
               {active && (
@@ -168,12 +209,12 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
         })}
       </div>
 
-      {resultsLoading ? (
+      {resultsLoading && !isPracticeMode ? (
         <div className="mt-5 space-y-4">
           <div className="h-[136px] animate-pulse rounded-[22px] border border-hairline bg-white" />
           <div className="h-[260px] animate-pulse rounded-[22px] border border-hairline bg-white" />
         </div>
-      ) : mode === 'practice' ? (
+      ) : isPracticeMode ? (
         <div className="mt-5 space-y-4">
           {/* Practice Switcher + Telemetry Link */}
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -181,10 +222,10 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
               {(practiceSessions.length
                 ? practiceSessions
                 : [
-                  { code: 'FP1', name: 'FP1' },
-                  { code: 'FP2', name: 'FP2' },
-                  { code: 'FP3', name: 'FP3' },
-                ]
+                    { code: 'FP1', name: 'FP1' },
+                    { code: 'FP2', name: 'FP2' },
+                    { code: 'FP3', name: 'FP3' },
+                  ]
               ).map((ps) => {
                 const isAct = telemetry?.activeSession?.code === ps.code
                 return (
@@ -192,10 +233,11 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
                     key={ps.code}
                     type="button"
                     onClick={() => fetchTelemetry(ps.code)}
-                    className={`rounded-full px-3 py-1 text-[12px] transition-colors ${isAct
-                      ? 'bg-white font-semibold text-ink shadow-sm'
-                      : 'font-medium text-muted hover:text-ink'
-                      }`}
+                    className={`rounded-full px-3 py-1 text-[12px] transition-colors ${
+                      isAct
+                        ? 'bg-white font-semibold text-ink shadow-sm'
+                        : 'font-medium text-muted hover:text-ink'
+                    }`}
                   >
                     {ps.code || ps.name}
                   </button>
@@ -215,7 +257,8 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
             )}
           </div>
 
-          {telemetryLoading && !practiceDrivers.length ? (
+          {(telemetryLoading || (!isPracticeActive && !telemetry?.telemetryClosed)) &&
+          !practiceDrivers.length ? (
             <div className="h-[240px] animate-pulse rounded-[22px] border border-hairline bg-white" />
           ) : !practiceDrivers.length ? (
             <div className="rounded-[22px] border border-hairline bg-white p-6 text-center text-[13px] text-muted">
@@ -230,6 +273,8 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
                     </p>
                   ) : null}
                 </>
+              ) : telemetry?.telemetryClosed ? (
+                'Practice classifications open during active Grand Prix weekends.'
               ) : (
                 'No practice laps recorded for this session yet.'
               )}
@@ -245,7 +290,7 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
               <div className="divide-y divide-hairline/70">
                 {practiceDrivers.map((d, i) => (
                   <div
-                    key={d.num || d.acro || i}
+                    key={`${d.pos || i + 1}-${d.num || d.acro || d.name}`}
                     className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-6"
                   >
                     <div className="flex min-w-0 items-center gap-3">
@@ -339,11 +384,7 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
               <div className="divide-y divide-hairline/70">
                 {rest.map((r, i) => {
                   const isClassified = mode === 'qualifying' ? r.pos < 99 : r.pos != null
-                  const posLabel = isClassified
-                    ? pad2(r.pos)
-                    : r.posText === 'R'
-                      ? 'DNF'
-                      : r.posText || '–'
+                  const posLabel = formatPosBadge(r, isClassified)
                   const rightVal =
                     mode === 'qualifying'
                       ? r.best || 'No time'
@@ -369,12 +410,13 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
 
                   return (
                     <div
-                      key={r.num || r.acro || i}
+                      key={`${r.pos ?? r.posText}-${r.num || r.acro || r.name}-${i}`}
                       className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-sage/35 sm:gap-4 sm:px-6"
                     >
                       <span
-                        className={`w-7 shrink-0 font-display text-[12.5px] tabular-nums ${isClassified ? 'font-medium text-muted' : 'font-semibold text-muted/70'
-                          }`}
+                        className={`w-8 shrink-0 font-display text-[12px] tabular-nums ${
+                          isClassified ? 'font-medium text-muted' : 'font-semibold text-muted/75'
+                        }`}
                       >
                         {posLabel}
                       </span>
@@ -410,15 +452,17 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
 
                       <div className="flex shrink-0 items-baseline gap-3 font-display tabular-nums">
                         <span
-                          className={`text-[13px] ${isClassified ? 'font-semibold text-ink' : 'font-medium text-muted'
-                            }`}
+                          className={`text-[13px] ${
+                            isClassified ? 'font-semibold text-ink' : 'font-medium text-muted'
+                          }`}
                         >
                           {rightVal}
                         </span>
                         {mode === 'race' && (
                           <span
-                            className={`hidden w-9 text-right text-[12px] sm:inline ${r.points > 0 ? 'font-bold text-brand-strong' : 'text-muted/50'
-                              }`}
+                            className={`hidden w-9 text-right text-[12px] sm:inline ${
+                              r.points > 0 ? 'font-bold text-brand-strong' : 'text-muted/50'
+                            }`}
                           >
                             {r.points > 0 ? `+${r.points}` : '—'}
                           </span>

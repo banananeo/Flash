@@ -16,9 +16,10 @@ const SESSION_RE = /^(|FP1|FP2|FP3|SQ|SPR|QUAL|RACE)$/i;
 export default async function handler(req, res) {
   if (applyApiSecurity(req, res)) return;
 
-  const url = new URL(req.url, 'http://localhost');
-  const kind = url.searchParams.get('kind') || 'drivers';
-  const force = url.searchParams.has('t') || url.searchParams.get('force') === '1';
+  const url = new URL(req.url || '/api/f1standings', 'http://localhost');
+  const getParam = (k) => req.query?.[k] ?? url.searchParams.get(k);
+  const kind = getParam('kind') || 'drivers';
+  const force = req.query?.t !== undefined || url.searchParams.has('t') || getParam('force') === '1';
 
   const setCache = (defaultHeader) => {
     res.setHeader('Cache-Control', force ? 'no-store' : defaultHeader);
@@ -27,7 +28,7 @@ export default async function handler(req, res) {
 
   try {
     if (kind === 'telemetry') {
-      const sessionCode = (url.searchParams.get('session') || '').trim();
+      const sessionCode = String(getParam('session') || '').trim();
       if (!SESSION_RE.test(sessionCode)) {
         return sendApiError(res, 400, 'Invalid session code');
       }
@@ -50,7 +51,7 @@ export default async function handler(req, res) {
     }
 
     if (kind === 'results' || kind === 'qualifying') {
-      const round = url.searchParams.get('round') || 'last';
+      const round = String(getParam('round') || 'last');
       if (!ROUND_RE.test(round)) {
         return sendApiError(res, 400, 'Invalid round parameter');
       }

@@ -60,7 +60,7 @@ export default function F1Standings({ drivers, teams }) {
 
                 return (
                   <div
-                    key={r.num || r.acro || i}
+                    key={`${r.pos}-${r.acro || r.name}`}
                     className={`flex items-center gap-3.5 px-4 py-3.5 transition-colors sm:gap-4 sm:px-6 sm:py-4 ${
                       isLeader ? 'bg-sage-tint/55' : 'hover:bg-sage/35'
                     }`}
@@ -94,7 +94,7 @@ export default function F1Standings({ drivers, teams }) {
                         )}
                       </div>
                       <p className="mt-0.5 truncate text-[12px] font-medium text-muted">
-                        {r.team}
+                        {r.team || 'Formula 1'}
                         {r.wins > 0 && (
                           <span className="text-brand-strong">
                             {' · '}
@@ -127,7 +127,7 @@ export default function F1Standings({ drivers, teams }) {
 
               return (
                 <div
-                  key={r.team || i}
+                  key={`${r.pos}-${r.team || i}`}
                   className={`flex items-center gap-3.5 px-4 py-3.5 transition-colors sm:gap-4 sm:px-6 sm:py-4 ${
                     isLeader ? 'bg-sage-tint/55' : 'hover:bg-sage/35'
                   }`}

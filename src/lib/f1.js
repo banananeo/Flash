@@ -134,9 +134,10 @@ export function normalizeTeamStandings(json) {
 const mem = { drivers: null, driversTs: 0, teams: null, teamsTs: 0 }
 const STANDINGS_TTL = 60 * 1000 // refresh quickly after race finishes
 
-export async function fetchDriverStandings() {
-  if (mem.drivers && Date.now() - mem.driversTs < STANDINGS_TTL) return mem.drivers
-  const out = normalizeDriverStandings(await fetchSameOrigin('/api/f1standings?kind=drivers'))
+export async function fetchDriverStandings({ force = false } = {}) {
+  if (!force && mem.drivers && Date.now() - mem.driversTs < STANDINGS_TTL) return mem.drivers
+  const qs = force ? '&force=1' : ''
+  const out = normalizeDriverStandings(await fetchSameOrigin(`/api/f1standings?kind=drivers${qs}`))
   if (out.rows.length) {
     mem.drivers = out
     mem.driversTs = Date.now()
@@ -144,9 +145,10 @@ export async function fetchDriverStandings() {
   return out
 }
 
-export async function fetchTeamStandings() {
-  if (mem.teams && Date.now() - mem.teamsTs < STANDINGS_TTL) return mem.teams
-  const out = normalizeTeamStandings(await fetchSameOrigin('/api/f1standings?kind=constructors'))
+export async function fetchTeamStandings({ force = false } = {}) {
+  if (!force && mem.teams && Date.now() - mem.teamsTs < STANDINGS_TTL) return mem.teams
+  const qs = force ? '&force=1' : ''
+  const out = normalizeTeamStandings(await fetchSameOrigin(`/api/f1standings?kind=constructors${qs}`))
   if (out.rows.length) {
     mem.teams = out
     mem.teamsTs = Date.now()
@@ -488,9 +490,10 @@ export function getTelemetryWeekendState(races, telemetry, nowMs = Date.now()) {
 const smem = { schedule: null, scheduleTs: 0 }
 const SCHEDULE_TTL = 24 * 3600 * 1000
 
-export async function fetchSchedule() {
-  if (smem.schedule && Date.now() - smem.scheduleTs < SCHEDULE_TTL) return smem.schedule
-  const out = normalizeSchedule(await fetchSameOrigin('/api/f1standings?kind=schedule'))
+export async function fetchSchedule({ force = false } = {}) {
+  if (!force && smem.schedule && Date.now() - smem.scheduleTs < SCHEDULE_TTL) return smem.schedule
+  const qs = force ? '&force=1' : ''
+  const out = normalizeSchedule(await fetchSameOrigin(`/api/f1standings?kind=schedule${qs}`))
   if (out.races.length) {
     smem.schedule = out
     smem.scheduleTs = Date.now()
@@ -536,17 +539,31 @@ export function normalizeRaceResults(json) {
     }
   }
   const { season, round, raceName, circuit, race } = raceOf(json)
-  const rows = (race.Results || []).map((r) => {
+  const rawResults = race.Results || []
+  const winnerLaps = rawResults.reduce((mx, r) => Math.max(mx, Number(r?.laps) || 0), 0)
+  const rows = rawResults.map((r) => {
+    const rawPosText = String(r?.positionText || '').trim().toUpperCase()
     const p = Number(r?.position)
+    const isClassified = /^\d+$/.test(rawPosText) && Number.isFinite(p) && p > 0
+    const laps = Number(r?.laps) || 0
+    const status = String(r?.status || '')
+    let time = String(r?.Time?.time || '')
+    if (isClassified && p > 1 && winnerLaps > 0 && laps > 0 && laps < winnerLaps) {
+      const diffLaps = winnerLaps - laps
+      const lapLabel = `+${diffLaps} ${diffLaps === 1 ? 'Lap' : 'Laps'}`
+      if (/lapped|^\+\d+\s*lap/i.test(status) || !time || /^\+\d/.test(time)) {
+        time = lapLabel
+      }
+    }
     return {
       ...driverLine(r?.Driver, r?.Constructor),
-      pos: Number.isFinite(p) && p > 0 ? p : null,
-      posText: String(r?.positionText || r?.position || ''),
+      pos: isClassified ? p : null,
+      posText: rawPosText || (isClassified ? String(p) : 'R'),
       points: Number(r?.points) || 0,
       grid: r?.grid != null && r.grid !== '' ? Number(r.grid) : null,
-      laps: Number(r?.laps) || 0,
-      status: String(r?.status || ''),
-      time: String(r?.Time?.time || ''),
+      laps,
+      status,
+      time: isClassified ? time : '',
       fastest: String(r?.FastestLap?.Time?.time || ''),
       fastestLap: r?.FastestLap?.lap != null ? Number(r.FastestLap.lap) : null,
     }
@@ -588,25 +605,41 @@ export function normalizeQualifying(json) {
 const rmem = { results: new Map(), quali: new Map() }
 const RESULTS_TTL = 60 * 1000 // refresh quickly after session finishes
 
-async function cachedMap(map, key, fetcher) {
+async function cachedMap(map, key, fetcher, force = false) {
   const hit = map.get(key)
-  if (hit && Date.now() - hit.ts < RESULTS_TTL) return hit.val
+  if (!force && hit && Date.now() - hit.ts < RESULTS_TTL) return hit.val
   const val = await fetcher()
   map.set(key, { ts: Date.now(), val })
   return val
 }
 
-export function fetchRoundResults(round) {
+export function fetchRoundResults(round, { force = false } = {}) {
   const r = String(round || 'last')
-  return cachedMap(rmem.results, r, async () =>
-    normalizeRaceResults(await fetchSameOrigin(`/api/f1standings?kind=results&round=${encodeURIComponent(r)}`))
+  const fqs = force ? '&force=1' : ''
+  return cachedMap(
+    rmem.results,
+    r,
+    async () =>
+      normalizeRaceResults(
+        await fetchSameOrigin(`/api/f1standings?kind=results&round=${encodeURIComponent(r)}${fqs}`),
+      ),
+    force,
   )
 }
 
-export function fetchRoundQualifying(round) {
+export function fetchRoundQualifying(round, { force = false } = {}) {
   const r = String(round || 'last')
-  return cachedMap(rmem.quali, r, async () =>
-    normalizeQualifying(await fetchSameOrigin(`/api/f1standings?kind=qualifying&round=${encodeURIComponent(r)}`))
+  const fqs = force ? '&force=1' : ''
+  return cachedMap(
+    rmem.quali,
+    r,
+    async () =>
+      normalizeQualifying(
+        await fetchSameOrigin(
+          `/api/f1standings?kind=qualifying&round=${encodeURIComponent(r)}${fqs}`,
+        ),
+      ),
+    force,
   )
 }
 
@@ -614,11 +647,11 @@ export function fetchRoundQualifying(round) {
 const tmem = new Map()
 const TELEMETRY_TTL = 30 * 1000
 
-export async function fetchF1Telemetry(sessionCode = '') {
+export async function fetchF1Telemetry(sessionCode = '', { force = false } = {}) {
   const key = String(sessionCode || 'auto').toUpperCase()
   const hit = tmem.get(key)
-  if (hit && Date.now() - hit.ts < TELEMETRY_TTL) return hit.val
-  const qs = sessionCode ? `&session=${encodeURIComponent(sessionCode)}` : ''
+  if (!force && hit && Date.now() - hit.ts < TELEMETRY_TTL) return hit.val
+  const qs = `${sessionCode ? `&session=${encodeURIComponent(sessionCode)}` : ''}${force ? '&force=1' : ''}`
   const val = await fetchSameOrigin(`/api/f1standings?kind=telemetry${qs}`, { timeoutMs: 18000 })
   if (val?.drivers?.length || val?.telemetryClosed || val?.activeSession?.status === 'upcoming') {
     tmem.set(key, { ts: Date.now(), val })

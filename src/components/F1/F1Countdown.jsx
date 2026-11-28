@@ -90,6 +90,9 @@ export default function F1Countdown({
   }
 
   const flag = COUNTRY_FLAG[targetRace?.country] || ''
+  const shortName = String(targetRace?.name || nextSession?.raceName || 'Grand Prix')
+    .replace(/Grand Prix/i, 'GP')
+    .trim()
   const locationLine = [targetRace?.circuit, targetRace?.locality || targetRace?.country]
     .filter(Boolean)
     .join(' · ')
