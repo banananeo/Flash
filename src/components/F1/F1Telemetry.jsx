@@ -358,42 +358,7 @@ export default function F1Telemetry() {
             {telemetry?.meetingName || 'Race Telemetry'}
           </h2>
 
-          {weather && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] font-medium text-muted">
-              <span className="inline-flex items-center gap-1 text-ink">
-                {weather.rainfall ? (
-                  <CloudRain size={12} className="text-brand-strong" />
-                ) : (
-                  <Sun size={12} className="text-brand-strong" />
-                )}
-                <span>{weather.rainfall ? 'Wet' : 'Dry'}</span>
-              </span>
-              <span>·</span>
-              <span className="font-display tabular-nums">
-                Track <strong className="font-semibold text-ink">{weather.trackTemp}°C</strong>
-              </span>
-              <span>·</span>
-              <span className="font-display tabular-nums">
-                Air <strong className="font-semibold text-ink">{weather.airTemp}°C</strong>
-              </span>
-              {weather.windSpeed != null && (
-                <>
-                  <span className="hidden sm:inline">·</span>
-                  <span className="hidden font-display tabular-nums sm:inline">
-                    Wind {weather.windSpeed} m/s
-                  </span>
-                </>
-              )}
-              {weather.humidity != null && (
-                <>
-                  <span className="hidden sm:inline">·</span>
-                  <span className="hidden font-display tabular-nums sm:inline">
-                    {weather.humidity}% RH
-                  </span>
-                </>
-              )}
-            </div>
-          )}
+
         </div>
 
         <button
@@ -445,7 +410,7 @@ export default function F1Telemetry() {
           { id: 'tyres', label: 'Tyre Stints' },
           {
             id: 'control',
-            label: controlCount > 0 ? `Race Control (${controlCount})` : 'Race Control',
+            label: controlCount > 0 ? `Race Control` : 'Race Control',
           },
         ].map((t) => {
           const isAct = subTab === t.id
@@ -694,35 +659,7 @@ export default function F1Telemetry() {
             </div>
           )}
 
-          <div className="overflow-hidden rounded-[22px] border border-hairline bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
-            <div className="border-b border-hairline px-4 py-3 sm:px-6">
-              <h3 className="text-[14px] font-semibold text-ink">FIA Race Control</h3>
-            </div>
-            {raceControl.length === 0 ? (
-              <p className="p-6 text-center text-[13px] text-muted">
-                No race control messages for this session.
-              </p>
-            ) : (
-              <div className="divide-y divide-hairline/70">
-                {raceControl.map((rc) => (
-                  <div
-                    key={rc.id}
-                    className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-6"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-medium leading-relaxed text-ink">
-                        {rc.message}
-                      </p>
-                      {rc.lap && (
-                        <p className="mt-0.5 font-display text-[11px] text-muted">Lap {rc.lap}</p>
-                      )}
-                    </div>
-                    <FlagBadge flag={rc.flag} category={rc.category} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+
         </div>
       )}
     </div>

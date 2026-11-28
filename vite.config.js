@@ -363,7 +363,33 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          navigateFallback: null,
+          globPatterns: ['**/*.{ico,png,svg,webmanifest}'],
           runtimeCaching: [
+            {
+              urlPattern: ({ request, url }) =>
+                request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'app-html-shell',
+                networkTimeoutSeconds: 3,
+                cacheableResponse: { statuses: [200] },
+                expiration: { maxEntries: 5, maxAgeSeconds: 86400 },
+              },
+            },
+            {
+              urlPattern: ({ sameOrigin, url }) =>
+                sameOrigin && url.pathname.startsWith('/assets/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'app-static-assets',
+                cacheableResponse: { statuses: [200] },
+                expiration: { maxEntries: 60, maxAgeSeconds: 30 * 86400 },
+              },
+            },
             {
               urlPattern: /\/api\/news.*/i,
               handler: 'NetworkFirst',

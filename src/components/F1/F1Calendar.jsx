@@ -91,9 +91,7 @@ export default function F1Calendar({
           <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] text-ink">
             Season calendar
           </h2>
-          <p className="mt-0.5 text-[12px] font-medium text-muted">
-            {list.length} rounds · Tap any weekend for session timings (IST)
-          </p>
+
         </div>
 
         <div className="inline-flex rounded-full bg-sage p-1">
@@ -108,11 +106,10 @@ export default function F1Calendar({
                 key={f.id}
                 type="button"
                 onClick={() => setFilter(f.id)}
-                className={`rounded-full px-3 py-1 text-[11.5px] transition-colors ${
-                  active
+                className={`rounded-full px-3 py-1 text-[11.5px] transition-colors ${active
                     ? 'bg-white font-semibold text-ink shadow-sm'
                     : 'font-medium text-muted hover:text-ink'
-                }`}
+                  }`}
               >
                 {f.label}
               </button>
@@ -154,24 +151,22 @@ export default function F1Calendar({
                         onClick={() =>
                           setExpandedRound((cur) => (cur === r.round ? null : r.round))
                         }
-                        className={`group flex w-full cursor-pointer items-center gap-3.5 px-4 py-4 text-left transition-colors sm:gap-4 sm:px-5 ${
-                          isNext
+                        className={`group flex w-full cursor-pointer items-center gap-3.5 px-4 py-4 text-left transition-colors sm:gap-4 sm:px-5 ${isNext
                             ? 'bg-sage-tint/65 hover:bg-sage-tint'
                             : isExpanded
                               ? 'bg-sage/45'
                               : 'hover:bg-sage/40'
-                        }`}
+                          }`}
                       >
                         {/* Date Column (IST) */}
                         <div className="w-11 shrink-0 text-center">
                           <p
-                            className={`font-display text-[19px] font-bold leading-none tabular-nums sm:text-[21px] ${
-                              isNext
+                            className={`font-display text-[19px] font-bold leading-none tabular-nums sm:text-[21px] ${isNext
                                 ? 'text-brand-strong'
                                 : isDone
                                   ? 'text-ink/80'
                                   : 'text-ink'
-                            }`}
+                              }`}
                           >
                             {dp.day}
                           </p>
@@ -207,17 +202,15 @@ export default function F1Calendar({
                             </span>
                           ) : (
                             <span
-                              className={`font-display text-[11px] font-semibold ${
-                                isDone ? 'text-muted group-hover:text-ink' : 'text-muted/80'
-                              }`}
+                              className={`font-display text-[11px] font-semibold ${isDone ? 'text-muted group-hover:text-ink' : 'text-muted/80'
+                                }`}
                             >
                               R{pad2(r.round)}
                             </span>
                           )}
                           <span
-                            className={`text-muted transition-transform duration-200 group-hover:text-ink ${
-                              isExpanded ? 'rotate-180 text-ink' : ''
-                            }`}
+                            className={`text-muted transition-transform duration-200 group-hover:text-ink ${isExpanded ? 'rotate-180 text-ink' : ''
+                              }`}
                           >
                             <ChevronDown size={15} />
                           </span>

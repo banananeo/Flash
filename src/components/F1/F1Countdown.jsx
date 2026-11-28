@@ -110,7 +110,7 @@ export default function F1Countdown({
           <div className="flex min-w-0 items-center gap-2 text-[12px]">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pulse" />
             <span className="truncate font-semibold text-ink">
-              {flag ? `${flag} ` : ''}
+
               {shortName}
             </span>
             {nextSession ? (
@@ -201,7 +201,7 @@ export default function F1Countdown({
         {/* Race Title + Single Location Line */}
         <div className="mt-3">
           <h2 className="text-[24px] font-semibold leading-[1.15] tracking-[-0.02em] text-ink sm:text-[28px]">
-            {flag ? <span className="mr-2">{flag}</span> : null}
+
             {targetRace?.name || nextSession?.raceName || 'Formula 1 Grand Prix'}
           </h2>
           {locationLine ? (

@@ -116,9 +116,9 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
   const isPracticeMode = mode === 'practice'
   const headerMeta = isPracticeMode
     ? [telemetry?.location, telemetry?.country, 'WEEKEND PRACTICE']
-        .filter(Boolean)
-        .join(' · ')
-        .toUpperCase()
+      .filter(Boolean)
+      .join(' · ')
+      .toUpperCase()
     : fmtRaceMeta(schedule, selectedRound, dataMatchesSelected ? data?.circuit : schedHit?.circuit)
   const headerTitle = isPracticeMode
     ? telemetry?.meetingName || schedHit?.name || data?.raceName || 'Weekend Practice'
@@ -192,9 +192,8 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
               role="tab"
               aria-selected={active}
               onClick={() => handleModeChange(t.id)}
-              className={`relative pb-3 text-[14px] transition-colors ${
-                active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
-              }`}
+              className={`relative pb-3 text-[14px] transition-colors ${active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
+                }`}
             >
               {t.label}
               {active && (
@@ -222,10 +221,10 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
               {(practiceSessions.length
                 ? practiceSessions
                 : [
-                    { code: 'FP1', name: 'FP1' },
-                    { code: 'FP2', name: 'FP2' },
-                    { code: 'FP3', name: 'FP3' },
-                  ]
+                  { code: 'FP1', name: 'FP1' },
+                  { code: 'FP2', name: 'FP2' },
+                  { code: 'FP3', name: 'FP3' },
+                ]
               ).map((ps) => {
                 const isAct = telemetry?.activeSession?.code === ps.code
                 return (
@@ -233,11 +232,10 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
                     key={ps.code}
                     type="button"
                     onClick={() => fetchTelemetry(ps.code)}
-                    className={`rounded-full px-3 py-1 text-[12px] transition-colors ${
-                      isAct
+                    className={`rounded-full px-3 py-1 text-[12px] transition-colors ${isAct
                         ? 'bg-white font-semibold text-ink shadow-sm'
                         : 'font-medium text-muted hover:text-ink'
-                    }`}
+                      }`}
                   >
                     {ps.code || ps.name}
                   </button>
@@ -258,7 +256,7 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
           </div>
 
           {(telemetryLoading || (!isPracticeActive && !telemetry?.telemetryClosed)) &&
-          !practiceDrivers.length ? (
+            !practiceDrivers.length ? (
             <div className="h-[240px] animate-pulse rounded-[22px] border border-hairline bg-white" />
           ) : !practiceDrivers.length ? (
             <div className="rounded-[22px] border border-hairline bg-white p-6 text-center text-[13px] text-muted">
@@ -414,9 +412,8 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
                       className="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-sage/35 sm:gap-4 sm:px-6"
                     >
                       <span
-                        className={`w-8 shrink-0 font-display text-[12px] tabular-nums ${
-                          isClassified ? 'font-medium text-muted' : 'font-semibold text-muted/75'
-                        }`}
+                        className={`w-8 shrink-0 font-display text-[12px] tabular-nums ${isClassified ? 'font-medium text-muted' : 'font-semibold text-muted/75'
+                          }`}
                       >
                         {posLabel}
                       </span>
@@ -452,17 +449,15 @@ export default function F1Results({ nextRound, onOpenTelemetry }) {
 
                       <div className="flex shrink-0 items-baseline gap-3 font-display tabular-nums">
                         <span
-                          className={`text-[13px] ${
-                            isClassified ? 'font-semibold text-ink' : 'font-medium text-muted'
-                          }`}
+                          className={`text-[13px] ${isClassified ? 'font-semibold text-ink' : 'font-medium text-muted'
+                            }`}
                         >
                           {rightVal}
                         </span>
                         {mode === 'race' && (
                           <span
-                            className={`hidden w-9 text-right text-[12px] sm:inline ${
-                              r.points > 0 ? 'font-bold text-brand-strong' : 'text-muted/50'
-                            }`}
+                            className={`hidden w-9 text-right text-[12px] sm:inline ${r.points > 0 ? 'font-bold text-brand-strong' : 'text-muted/50'
+                              }`}
                           >
                             {r.points > 0 ? `+${r.points}` : '—'}
                           </span>
