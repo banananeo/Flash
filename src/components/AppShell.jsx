@@ -1,6 +1,191 @@
-import { motion } from 'framer-motion'
+import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useScoreStore } from '../store/useScoreStore'
 import flashSymbol from '../assets/icons/flash-symbol.svg'
+
+const BOLT_VARIANTS = [
+  {
+    main: 'M 460 0 L 432 118 L 488 142 L 418 295 L 474 318 L 388 510 L 452 534 L 356 760 L 408 776 L 318 1000',
+    forks: [
+      'M 432 118 L 362 215 L 338 282',
+      'M 418 295 L 536 398 L 578 475',
+      'M 388 510 L 284 618 L 248 702',
+      'M 452 534 L 528 642 L 552 710',
+    ],
+    glowOrigin: '46% 0%',
+  },
+  {
+    main: 'M 525 0 L 494 105 L 548 134 L 472 284 L 526 312 L 446 492 L 512 522 L 424 742 L 478 768 L 396 1000',
+    forks: [
+      'M 494 105 L 412 196 L 376 254',
+      'M 548 134 L 626 232 L 668 308',
+      'M 446 492 L 338 598 L 302 686',
+      'M 512 522 L 604 636 L 642 724',
+    ],
+    glowOrigin: '52% 0%',
+  },
+  {
+    main: 'M 580 0 L 542 124 L 596 152 L 508 310 L 558 340 L 464 528 L 522 558 L 432 770 L 482 794 L 410 1000',
+    forks: [
+      'M 542 124 L 638 220 L 682 292',
+      'M 508 310 L 406 412 L 364 494',
+      'M 464 528 L 566 644 L 608 728',
+      'M 432 770 L 352 868 L 324 934',
+    ],
+    glowOrigin: '58% 0%',
+  },
+]
+
+function LightningStrikeOverlay({ strikeId }) {
+  const reduced = useReducedMotion()
+  const variant = BOLT_VARIANTS[strikeId % BOLT_VARIANTS.length]
+
+  if (reduced) {
+    return (
+      <motion.div
+        key={strikeId}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: [0, 0.35, 0] }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.45, ease: 'easeOut' }}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[80]"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 0%, rgba(20, 184, 166, 0.38), rgba(15, 23, 42, 0.08) 70%, transparent)',
+        }}
+      />
+    )
+  }
+
+  return (
+    <motion.div
+      key={strikeId}
+      initial={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-[80] overflow-hidden"
+    >
+      {/* Storm-sky ionization double-flicker */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: [0, 0.92, 0.14, 1, 0.22, 0] }}
+        transition={{
+          duration: 0.62,
+          times: [0, 0.08, 0.2, 0.3, 0.48, 1],
+          ease: 'easeOut',
+        }}
+        className="absolute inset-0"
+        style={{
+          background: `radial-gradient(ellipse 90% 75% at ${variant.glowOrigin}, rgba(240, 253, 250, 0.92) 0%, rgba(45, 212, 191, 0.36) 38%, rgba(15, 23, 42, 0.42) 100%)`,
+        }}
+      />
+
+      {/* High-voltage branching plasma arc */}
+      <svg
+        viewBox="0 0 1000 1000"
+        preserveAspectRatio="none"
+        className="absolute inset-0 h-full w-full"
+      >
+        <defs>
+          <filter id="flash-bolt-bloom" x="-25%" y="-10%" width="150%" height="120%">
+            <feGaussianBlur stdDeviation="12" result="blurOut" />
+          </filter>
+          <filter id="flash-bolt-halo" x="-15%" y="-5%" width="130%" height="110%">
+            <feGaussianBlur stdDeviation="4" result="haloOut" />
+          </filter>
+        </defs>
+
+        {/* Outer teal plasma bloom */}
+        <motion.path
+          d={variant.main}
+          fill="none"
+          stroke="#0D9488"
+          strokeWidth="26"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          filter="url(#flash-bolt-bloom)"
+          initial={{ pathLength: 0, opacity: 0 }}
+          animate={{
+            pathLength: [0, 1, 1, 1],
+            opacity: [0, 0.65, 0.85, 0],
+          }}
+          transition={{
+            duration: 0.62,
+            times: [0, 0.1, 0.32, 1],
+            ease: 'easeOut',
+          }}
+        />
+
+        {/* Mid electric cyan halo */}
+        <motion.path
+          d={variant.main}
+          fill="none"
+          stroke="#2DD4BF"
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          filter="url(#flash-bolt-halo)"
+          initial={{ pathLength: 0, opacity: 0 }}
+          animate={{
+            pathLength: [0, 1, 1, 1],
+            opacity: [0, 0.9, 0.3, 1, 0],
+          }}
+          transition={{
+            duration: 0.6,
+            times: [0, 0.09, 0.2, 0.3, 1],
+            ease: 'easeOut',
+          }}
+        />
+
+        {/* Secondary forked tendrils */}
+        {variant.forks.map((forkD, idx) => (
+          <motion.path
+            key={idx}
+            d={forkD}
+            fill="none"
+            stroke="#CCFBF1"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            initial={{ pathLength: 0, opacity: 0 }}
+            animate={{
+              pathLength: [0, 1, 1],
+              opacity: [0, 0.95, 0],
+            }}
+            transition={{
+              duration: 0.48,
+              delay: 0.04 + idx * 0.02,
+              times: [0, 0.22, 1],
+              ease: 'easeOut',
+            }}
+          />
+        ))}
+
+        {/* Incandescent white-hot core */}
+        <motion.path
+          d={variant.main}
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="3.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          initial={{ pathLength: 0, opacity: 0 }}
+          animate={{
+            pathLength: [0, 1, 1, 1, 1],
+            opacity: [0, 1, 0.25, 1, 0],
+          }}
+          transition={{
+            duration: 0.58,
+            times: [0, 0.08, 0.19, 0.29, 1],
+            ease: 'easeOut',
+          }}
+        />
+      </svg>
+    </motion.div>
+  )
+}
 
 function HomeNavIcon({ active }) {
   return (
@@ -71,75 +256,134 @@ const NAV_ITEMS = [
 export function TopBar() {
   const view = useScoreStore((s) => s.view)
   const setView = useScoreStore((s) => s.setView)
+  const [strikeId, setStrikeId] = useState(0)
+  const [striking, setStriking] = useState(false)
+  const clickTimesRef = useRef([])
+  const clearStrikeTimerRef = useRef(null)
+  const clearShakeTimerRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(clearStrikeTimerRef.current)
+      clearTimeout(clearShakeTimerRef.current)
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.remove('flash-thunder-shake')
+      }
+    }
+  }, [])
+
+  const handleLogoClick = () => {
+    setView('home')
+    const now = Date.now()
+    const recent = clickTimesRef.current.filter((t) => now - t < 900)
+    recent.push(now)
+
+    if (recent.length >= 3) {
+      clickTimesRef.current = []
+      setStrikeId((n) => n + 1)
+      setStriking(true)
+
+      try {
+        navigator.vibrate?.([18, 30, 45])
+      } catch {
+        /* ignore */
+      }
+
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.remove('flash-thunder-shake')
+        // Force reflow so rapid consecutive triple-clicks re-trigger the shake animation
+        void document.documentElement.offsetWidth
+        document.documentElement.classList.add('flash-thunder-shake')
+        clearTimeout(clearShakeTimerRef.current)
+        clearShakeTimerRef.current = setTimeout(() => {
+          document.documentElement.classList.remove('flash-thunder-shake')
+        }, 280)
+      }
+
+      clearTimeout(clearStrikeTimerRef.current)
+      clearStrikeTimerRef.current = setTimeout(() => {
+        setStriking(false)
+      }, 720)
+    } else {
+      clickTimesRef.current = recent
+    }
+  }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-hairline/80 bg-paper/95 backdrop-blur-md">
-      {/* Desktop Top Bar */}
-      <div className="mx-auto hidden h-[68px] max-w-[1120px] items-center justify-between px-10 lg:flex">
-        <button
-          type="button"
-          onClick={() => setView('home')}
-          className="flex items-center gap-2.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pulse focus-visible:ring-offset-2"
-          aria-label="flash home"
-        >
-          <img
-            src={flashSymbol}
-            alt=""
-            width={22}
-            height={22}
-            className="h-[22px] w-[22px] object-contain"
-          />
-        </button>
+    <>
+      <AnimatePresence>
+        {striking ? <LightningStrikeOverlay key={strikeId} strikeId={strikeId} /> : null}
+      </AnimatePresence>
 
-        <nav className="flex h-full items-center gap-12" aria-label="Primary">
-          {NAV_ITEMS.map((item) => {
-            const active = view === item.id
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setView(item.id)}
-                className={`relative flex h-full items-center text-[14px] transition-colors ${
-                  active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
+      <header className="sticky top-0 z-30 border-b border-hairline/80 bg-paper/95 backdrop-blur-md">
+        {/* Desktop Top Bar */}
+        <div className="mx-auto hidden h-[68px] max-w-[1120px] items-center justify-between px-10 lg:flex">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.9 }}
+            onClick={handleLogoClick}
+            className="flex items-center gap-2.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pulse focus-visible:ring-offset-2"
+            aria-label="flash home"
+          >
+            <img
+              src={flashSymbol}
+              alt=""
+              width={22}
+              height={22}
+              className={`h-[22px] w-[22px] object-contain transition-all duration-300 ${striking ? 'scale-110 drop-shadow-[0_0_10px_rgba(20,184,166,0.9)]' : ''
                 }`}
-              >
-                {item.desktopLabel}
-                {active ? (
-                  <motion.span
-                    layoutId="desktop-nav-underline"
-                    className="absolute bottom-0 left-0 right-0 h-[2px] bg-pulse"
-                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                  />
-                ) : null}
-              </button>
-            )
-          })}
-        </nav>
+            />
+          </motion.button>
 
-        <div className="flex items-center gap-3" />
-      </div>
+          <nav className="flex h-full items-center gap-12" aria-label="Primary">
+            {NAV_ITEMS.map((item) => {
+              const active = view === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setView(item.id)}
+                  className={`relative flex h-full items-center text-[14px] transition-colors ${active ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
+                    }`}
+                >
+                  {item.desktopLabel}
+                  {active ? (
+                    <motion.span
+                      layoutId="desktop-nav-underline"
+                      className="absolute bottom-0 left-0 right-0 h-[2px] bg-pulse"
+                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    />
+                  ) : null}
+                </button>
+              )
+            })}
+          </nav>
 
-      {/* Mobile Top Bar */}
-      <div className="mx-auto flex h-[58px] max-w-[480px] items-center justify-between px-6 sm:max-w-[640px] lg:hidden">
-        <button
-          type="button"
-          onClick={() => setView('home')}
-          className="flex items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pulse focus-visible:ring-offset-2"
-          aria-label="flash home"
-        >
-          <img
-            src={flashSymbol}
-            alt=""
-            width={23}
-            height={23}
-            className="h-[23px] w-[23px] object-contain"
-          />
-          <span className="font-display text-[16px] font-bold tracking-[-0.03em] text-ink">
-            flash
-          </span>
-        </button>
-      </div>
-    </header>
+          <div className="flex items-center gap-3" />
+        </div>
+
+        {/* Mobile Top Bar */}
+        <div className="mx-auto flex h-[58px] max-w-[480px] items-center justify-between px-6 sm:max-w-[640px] lg:hidden">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            onClick={handleLogoClick}
+            className="flex items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pulse focus-visible:ring-offset-2"
+            aria-label="flash home"
+          >
+            <img
+              src={flashSymbol}
+              alt=""
+              width={23}
+              height={23}
+              className={`h-[23px] w-[23px] object-contain transition-all duration-300 ${striking ? 'scale-110 drop-shadow-[0_0_10px_rgba(20,184,166,0.9)]' : ''
+                }`}
+            />
+
+          </motion.button>
+        </div>
+      </header>
+    </>
   )
 }
 
@@ -180,9 +424,8 @@ export function BottomNav() {
               ) : null}
 
               <span
-                className={`relative z-[1] transition-colors ${
-                  active ? 'text-brand-strong' : 'text-ink/55'
-                }`}
+                className={`relative z-[1] transition-colors ${active ? 'text-brand-strong' : 'text-ink/55'
+                  }`}
               >
                 {item.id === 'home' ? (
                   <HomeNavIcon active={active} />
@@ -199,9 +442,8 @@ export function BottomNav() {
               </span>
 
               <span
-                className={`relative z-[1] text-[10.5px] leading-none tracking-[-0.01em] transition-colors ${
-                  active ? 'font-bold text-ink' : 'font-semibold text-ink/60'
-                }`}
+                className={`relative z-[1] text-[10.5px] leading-none tracking-[-0.01em] transition-colors ${active ? 'font-bold text-ink' : 'font-semibold text-ink/60'
+                  }`}
               >
                 {item.mobileLabel}
               </span>

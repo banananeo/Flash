@@ -101,3 +101,28 @@
     -webkit-backface-visibility: hidden;
   }
 }
+
+@keyframes flash-thunder-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  18% {
+    transform: translate3d(-3px, 1.5px, 0);
+  }
+  36% {
+    transform: translate3d(3px, -2px, 0);
+  }
+  54% {
+    transform: translate3d(-2px, 1px, 0);
+  }
+  72% {
+    transform: translate3d(1.5px, -1px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.flash-thunder-shake body {
+    animation: flash-thunder-shake 260ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+}
