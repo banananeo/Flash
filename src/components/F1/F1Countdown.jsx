@@ -9,34 +9,6 @@ import {
 } from '../../lib/f1'
 import F1WeekendSessions from './F1WeekendSessions'
 
-const COUNTRY_FLAG = {
-  Australia: '🇦🇺',
-  China: '🇨🇳',
-  Japan: '🇯🇵',
-  Bahrain: '🇧🇭',
-  'Saudi Arabia': '🇸🇦',
-  USA: '🇺🇸',
-  'United States': '🇺🇸',
-  Italy: '🇮🇹',
-  Monaco: '🇲🇨',
-  Spain: '🇪🇸',
-  Canada: '🇨🇦',
-  Austria: '🇦🇹',
-  UK: '🇬🇧',
-  'United Kingdom': '🇬🇧',
-  Belgium: '🇧🇪',
-  Hungary: '🇭🇺',
-  Netherlands: '🇳🇱',
-  Azerbaijan: '🇦🇿',
-  Singapore: '🇸🇬',
-  Mexico: '🇲🇽',
-  Brazil: '🇧🇷',
-  Qatar: '🇶🇦',
-  UAE: '🇦🇪',
-  'United Arab Emirates': '🇦🇪',
-  Malaysia: '🇲🇾',
-}
-
 const pad2 = (n) => String(n).padStart(2, '0')
 
 // Minimalist UP NEXT Grand Prix card + compact single-line ticker — click to expand IST weekend sessions
@@ -89,7 +61,6 @@ export default function F1Countdown({
     )
   }
 
-  const flag = COUNTRY_FLAG[targetRace?.country] || ''
   const shortName = String(targetRace?.name || nextSession?.raceName || 'Grand Prix')
     .replace(/Grand Prix/i, 'GP')
     .trim()

@@ -47,18 +47,21 @@ export const useF1Store = create((set, get) => ({
   resultsLoading: false,
   pendingRound: null, // latest round requested while a fetch is in flight
 
-  // ---- live & post-session telemetry (ESPN F1 + OpenF1) ----
+  // ---- live & post-session telemetry (F1 SignalR + ESPN F1 + OpenF1) ----
   telemetry: null,
   telemetryLoading: false,
+  telemetrySyncing: false,
   telemetrySession: '', // '' = auto (live or latest completed session)
   telemetryError: null,
 
-  fetchTelemetry: async (sessionCode, { force = false } = {}) => {
+  fetchTelemetry: async (sessionCode, { force = false, silent = false } = {}) => {
     const code = String(sessionCode ?? get().telemetrySession ?? '').toUpperCase()
     const mySeq = ++f1TelemSeq
+    const hasExisting = Boolean(get().telemetry?.drivers?.length)
     set({
-      telemetryLoading: true,
-      telemetryError: null,
+      telemetryLoading: silent && hasExisting ? false : true,
+      telemetrySyncing: true,
+      ...(silent ? {} : { telemetryError: null }),
       ...(sessionCode !== undefined ? { telemetrySession: code } : {}),
     })
     try {
@@ -67,15 +70,17 @@ export const useF1Store = create((set, get) => ({
       set({
         telemetry: data,
         telemetryLoading: false,
+        telemetrySyncing: false,
         telemetrySession: data?.activeSession?.code || code,
         telemetryError: null,
       })
     } catch (e) {
       if (mySeq !== f1TelemSeq) return
-      set({
+      set((st) => ({
         telemetryLoading: false,
-        telemetryError: e?.message || 'Telemetry unavailable right now',
-      })
+        telemetrySyncing: false,
+        telemetryError: silent && st.telemetry ? null : e?.message || 'Telemetry unavailable right now',
+      }))
     }
   },
 

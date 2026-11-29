@@ -643,9 +643,9 @@ export function fetchRoundQualifying(round, { force = false } = {}) {
   )
 }
 
-// ---------- live & post-session telemetry (ESPN F1 + OpenF1 Free Tier) ----------
+// ---------- live & post-session telemetry (F1 SignalR + ESPN F1 + OpenF1) ----------
 const tmem = new Map()
-const TELEMETRY_TTL = 30 * 1000
+const TELEMETRY_TTL = 12 * 1000
 
 export async function fetchF1Telemetry(sessionCode = '', { force = false } = {}) {
   const key = String(sessionCode || 'auto').toUpperCase()

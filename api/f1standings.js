@@ -33,7 +33,7 @@ export default async function handler(req, res) {
         return sendApiError(res, 400, 'Invalid session code');
       }
       const data = await fetchF1Telemetry({ sessionCode, force });
-      setCache('s-maxage=30, stale-while-revalidate=60');
+      setCache('s-maxage=12, stale-while-revalidate=24');
       return res.status(200).json(data);
     }
 

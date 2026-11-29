@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { CloudRain, Pause, Play, RefreshCw, Sun, Volume2 } from 'lucide-react'
+import { Pause, Play, RefreshCw, Volume2 } from 'lucide-react'
 import { useF1Store } from '../../store/useF1Store'
 import {
   countdownParts,
@@ -14,32 +14,6 @@ import { safeHttpUrl } from '../../lib/safeUrl'
 const pad2 = (n) => String(n).padStart(2, '0')
 const teamColour = (c) => `#${String(c || '64748B').replace(/^#/, '')}`
 
-const COUNTRY_FLAG = {
-  Australia: '🇦🇺',
-  China: '🇨🇳',
-  Japan: '🇯🇵',
-  Bahrain: '🇧🇭',
-  'Saudi Arabia': '🇸🇦',
-  USA: '🇺🇸',
-  'United States': '🇺🇸',
-  Italy: '🇮🇹',
-  Monaco: '🇲🇨',
-  Spain: '🇪🇸',
-  Canada: '🇨🇦',
-  Austria: '🇦🇹',
-  UK: '🇬🇧',
-  'United Kingdom': '🇬🇧',
-  Belgium: '🇧🇪',
-  Hungary: '🇭🇺',
-  Netherlands: '🇳🇱',
-  Azerbaijan: '🇦🇿',
-  Singapore: '🇸🇬',
-  Mexico: '🇲🇽',
-  Brazil: '🇧🇷',
-  Qatar: '🇶🇦',
-  UAE: '🇦🇪',
-}
-
 const COMPOUND_META = {
   SOFT: { short: 'S', label: 'Soft', ring: '#E11D48' },
   MEDIUM: { short: 'M', label: 'Medium', ring: '#F59E0B' },
@@ -49,14 +23,14 @@ const COMPOUND_META = {
 }
 
 // Minimalist F1 TV-inspired compound ring badge
-export function TyreBadge({ compound, showLabel = false }) {
+export function TyreBadge({ compound, showLabel = false, age = null }) {
   const key = String(compound || '').toUpperCase()
   const meta = COMPOUND_META[key]
   if (!meta) return null
 
   const ringEl = (
     <span
-      title={!showLabel ? `${meta.label} tyre` : undefined}
+      title={!showLabel ? `${meta.label} tyre${age ? ` (${age}L)` : ''}` : undefined}
       style={{ borderColor: meta.ring }}
       className="inline-grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border-[2px] bg-white font-display text-[9.5px] font-extrabold leading-none text-ink"
     >
@@ -64,30 +38,33 @@ export function TyreBadge({ compound, showLabel = false }) {
     </span>
   )
 
-  if (!showLabel) return ringEl
+  if (!showLabel && !(age != null && age > 0)) return ringEl
   return (
     <span
-      title={`${meta.label} tyre`}
-      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink"
+      title={`${meta.label} tyre${age ? ` · ${age} laps` : ''}`}
+      className="inline-flex shrink-0 items-center gap-1 font-display text-[10.5px] font-semibold tabular-nums text-muted"
     >
       {ringEl}
-      <span>{meta.label}</span>
+      {showLabel ? <span className="font-sans text-[11px] text-ink">{meta.label}</span> : null}
+      {age != null && age > 0 ? <span>{age}L</span> : null}
     </span>
   )
 }
 
-function FlagBadge({ flag, category }) {
-  const f = String(flag || category || 'INFO').toUpperCase()
-  let cls = 'bg-sage text-muted'
-  if (f.includes('RED')) cls = 'bg-live/10 text-live'
-  else if (f.includes('YELLOW')) cls = 'bg-amber-50 text-amber-700'
-  else if (f.includes('GREEN') || f.includes('CLEAR')) cls = 'bg-sage-tint text-brand-strong'
-  else if (f.includes('CHEQUERED')) cls = 'bg-ink text-white'
+function TrackStatusPill({ trackStatus }) {
+  if (!trackStatus) return null
+  const tone = trackStatus.tone || 'clear'
+  let cls = 'bg-sage-tint text-brand-strong border-brand-strong/15'
+  if (tone === 'red') cls = 'bg-live/10 text-live border-live/25'
+  else if (tone === 'sc' || tone === 'vsc') cls = 'bg-amber-50 text-amber-800 border-amber-300/60'
+  else if (tone === 'yellow') cls = 'bg-amber-50/80 text-amber-700 border-amber-200'
+  else if (tone === 'finished') cls = 'bg-sage text-ink border-hairline'
+
   return (
     <span
-      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.06em] ${cls}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.07em] ${cls}`}
     >
-      {f}
+      <span>{trackStatus.label || trackStatus.short}</span>
     </span>
   )
 }
@@ -110,11 +87,46 @@ function fmtSessionIST(dateUTC, hasTime = true) {
   }
 }
 
+function parseClockToSeconds(str = '') {
+  const parts = String(str || '')
+    .trim()
+    .split(':')
+    .map((x) => Number(x))
+  if (parts.some((n) => !Number.isFinite(n))) return null
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
+  if (parts.length === 2) return parts[0] * 60 + parts[1]
+  return null
+}
+
+function computeExtrapolatedClock(clockObj, nowMs, { trimZeroHours = false } = {}) {
+  if (!clockObj?.remaining) return ''
+  const baseSec = parseClockToSeconds(clockObj.remaining)
+  if (baseSec == null) return clockObj.remaining
+
+  let rem = baseSec
+  if (clockObj.extrapolating && clockObj.utc) {
+    const anchorMs = Date.parse(clockObj.utc)
+    if (Number.isFinite(anchorMs)) {
+      const elapsed = Math.max(0, Math.floor((nowMs - anchorMs) / 1000))
+      rem = Math.max(0, baseSec - elapsed)
+    }
+  }
+
+  const hrs = Math.floor(rem / 3600)
+  const mins = Math.floor((rem % 3600) / 60)
+  const secs = rem % 60
+  if (hrs > 0 || !trimZeroHours) {
+    return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`
+  }
+  return `${pad2(mins)}:${pad2(secs)}`
+}
+
 export default function F1Telemetry() {
   const schedule = useF1Store((s) => s.schedule)
   const season = useF1Store((s) => s.season)
   const telemetry = useF1Store((s) => s.telemetry)
   const telemetryLoading = useF1Store((s) => s.telemetryLoading)
+  const telemetrySyncing = useF1Store((s) => s.telemetrySyncing)
   const telemetryError = useF1Store((s) => s.telemetryError)
   const fetchTelemetry = useF1Store((s) => s.fetchTelemetry)
 
@@ -149,6 +161,42 @@ export default function F1Telemetry() {
   }, [])
 
   const weekendState = getTelemetryWeekendState(schedule, telemetry, nowMs)
+  const activeCode = telemetry?.activeSession?.code || ''
+  const activeStatus = telemetry?.activeSession?.status || ''
+
+  const currentWeekendRace = useMemo(() => {
+    const loc = String(telemetry?.location || '').toLowerCase()
+    const mName = String(telemetry?.meetingName || '').toLowerCase()
+    return (
+      (schedule || []).find((r) => {
+        const rLoc = String(r.locality || '').toLowerCase()
+        const rName = String(r.name || '').toLowerCase()
+        return (loc && rLoc && rLoc.includes(loc)) || (mName && rName && rName.includes(mName))
+      }) || null
+    )
+  }, [schedule, telemetry?.location, telemetry?.meetingName])
+
+  // Silent 12-second live auto-polling whenever an active session is live on track
+  useEffect(() => {
+    if (!weekendState.isOpen || activeStatus !== 'live') return undefined
+
+    const syncLive = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      fetchTelemetry(activeCode, { force: true, silent: true })
+    }
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        fetchTelemetry(activeCode, { force: true, silent: true })
+      }
+    }
+
+    const pollTimer = setInterval(syncLive, 12_000)
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      clearInterval(pollTimer)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [weekendState.isOpen, activeStatus, activeCode, fetchTelemetry])
 
   // Stop any playing radio clip if the 3-hour post-race window closes
   useEffect(() => {
@@ -183,7 +231,6 @@ export default function F1Telemetry() {
     const { nextWeekend, targetDateUTC, targetHasTime, targetLabel, weekendSessions } =
       weekendState
     const countdown = targetDateUTC ? countdownParts(targetDateUTC.getTime(), nowMs) : null
-    const flag = COUNTRY_FLAG[nextWeekend?.country] || ''
     const raceTitle =
       nextWeekend?.name ||
       (telemetry?.meetingName && telemetry.meetingName !== 'Next Grand Prix'
@@ -219,7 +266,6 @@ export default function F1Telemetry() {
           </div>
         ) : (
           <>
-            {/* Next Race Weekend Countdown Card */}
             <div className="rounded-[22px] border border-hairline bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -239,7 +285,6 @@ export default function F1Telemetry() {
 
               <div className="mt-3">
                 <h3 className="text-[24px] font-semibold leading-[1.15] tracking-[-0.02em] text-ink sm:text-[28px]">
-                  {flag && <span className="mr-2">{flag}</span>}
                   {raceTitle || 'Upcoming Grand Prix'}
                 </h3>
                 {locationLine && (
@@ -293,7 +338,6 @@ export default function F1Telemetry() {
               )}
             </div>
 
-            {/* Weekend Session Timetable (IST) */}
             {weekendSessions.length > 0 && (
               <div className="overflow-hidden rounded-[22px] border border-hairline bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
                 <div className="flex items-center justify-between border-b border-hairline px-4 py-3 text-[10px] font-bold uppercase tracking-[0.08em] text-muted sm:px-6">
@@ -338,41 +382,63 @@ export default function F1Telemetry() {
   // ==================== ACTIVE RACE WEEKEND TELEMETRY ====================
   const sessions = telemetry?.sessions || []
   const active = telemetry?.activeSession || null
+  const sessionMeta = telemetry?.sessionMeta || null
   const weather = telemetry?.weather || null
   const drivers = telemetry?.drivers || []
-  const raceControl = telemetry?.raceControl || []
   const teamRadio = telemetry?.teamRadio || []
-  const controlCount = raceControl.length + teamRadio.length
+  const controlCount = teamRadio.length
+
+  const isRaceOrSprint = active?.code === 'RACE' || active?.code === 'SPR'
+  const isQuali = active?.code === 'QUAL' || active?.code === 'SQ'
+  const isLiveSession = active?.status === 'live'
+
+  const lapCurrent =
+    sessionMeta?.lapCount?.current ||
+    (isRaceOrSprint ? drivers.reduce((mx, d) => Math.max(mx, d.laps || 0), 0) : null)
+  const lapTotal = sessionMeta?.lapCount?.total || null
+  const lapProgressPct =
+    lapCurrent && lapTotal && lapTotal > 0
+      ? Math.min(100, Math.max(2, (lapCurrent / lapTotal) * 100))
+      : null
+
+  const qualifyingParts = sessionMeta?.qualifyingParts || []
+  const activeQualiPartNum = Number(sessionMeta?.sessionPart) || (active?.status === 'finished' ? 3 : 1)
+  const fastestLapMeta = sessionMeta?.fastestLap || null
 
   return (
-    <div className="space-y-5">
-      {/* Consolidated Header + Inline Weather Telemetry */}
+    <div className="space-y-4">
+      {/* Header + Sync Button */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          {telemetry?.location && (
-            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-muted">
-              {[telemetry.location, telemetry.country].filter(Boolean).join(' · ')}
-            </p>
-          )}
+          <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-muted">
+            {[
+              currentWeekendRace?.round ? `ROUND ${currentWeekendRace.round}` : '',
+              telemetry?.location,
+              telemetry?.country,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
           <h2 className="mt-1 text-[22px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[25px]">
-            {telemetry?.meetingName || 'Race Telemetry'}
+            {telemetry?.meetingName || 'Pit Wall Telemetry'}
           </h2>
-
-
         </div>
 
         <button
           type="button"
-          onClick={() => fetchTelemetry(active?.code || '')}
-          title="Sync telemetry"
+          onClick={() => fetchTelemetry(active?.code || '', { force: true })}
+          title="Sync live telemetry"
           className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-white px-3 text-[12px] font-semibold text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-sage"
         >
-          <RefreshCw size={12} className={telemetryLoading ? 'animate-spin text-brand-strong' : ''} />
-          <span>Sync</span>
+          <RefreshCw
+            size={12}
+            className={telemetryLoading || telemetrySyncing ? 'animate-spin text-brand-strong' : ''}
+          />
+          <span>{isLiveSession ? 'Live' : 'Sync'}</span>
         </button>
       </div>
 
-      {/* Compact Weekend Session Selector */}
+      {/* Weekend Session Pill Selector */}
       {sessions.length > 0 && (
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5">
           {sessions.map((s) => {
@@ -383,7 +449,7 @@ export default function F1Telemetry() {
               <button
                 key={s.code}
                 type="button"
-                onClick={() => fetchTelemetry(s.code)}
+                onClick={() => fetchTelemetry(s.code, { force: s.status === 'live' })}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] transition-colors ${isSelected
                   ? 'bg-ink font-semibold text-white'
                   : isUpcoming
@@ -391,7 +457,9 @@ export default function F1Telemetry() {
                     : 'bg-sage font-medium text-muted hover:text-ink'
                   }`}
               >
-                {isLive && <span className="h-1.5 w-1.5 rounded-full bg-live" />}
+                {isLive && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-live animate-pulse" />
+                )}
                 <span>{shortSessionLabel(s)}</span>
               </button>
             )
@@ -399,19 +467,209 @@ export default function F1Telemetry() {
         </div>
       )}
 
+      {/* ==================== SESSION COMMAND STRIP ==================== */}
+      {active && active.status !== 'upcoming' && drivers.length > 0 && (
+        <div className="overflow-hidden rounded-[22px] border border-hairline bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+          {/* Top Status + Weather Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline/70 px-4 py-2.5 sm:px-5">
+            <div className="flex flex-wrap items-center gap-2">
+              {isLiveSession ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-live/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-live">
+                  <span className="h-1.5 w-1.5 rounded-full bg-live animate-pulse" />
+                  <span>Live · {active.name}</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-sage px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+                  <span>Final · {active.name}</span>
+                </span>
+              )}
+              <TrackStatusPill trackStatus={sessionMeta?.trackStatus} />
+            </div>
+
+            {weather && (weather.trackTemp || weather.airTemp) && (
+              <div className="flex flex-wrap items-center gap-2 font-display text-[11px] font-medium tabular-nums text-muted">
+                {weather.trackTemp && <span>Track {weather.trackTemp}°C</span>}
+                {weather.airTemp && <span>· Air {weather.airTemp}°C</span>}
+                {weather.humidity != null && (
+                  <span className="hidden sm:inline">· {weather.humidity}% RH</span>
+                )}
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase ${weather.rainfall
+                    ? 'bg-sky-50 text-sky-700'
+                    : 'bg-sage/80 text-muted'
+                    }`}
+                >
+                  {weather.rainfall ? 'Wet' : 'Dry'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Adaptive Command Strip Body */}
+          {isRaceOrSprint ? (
+            <>
+              <div className="flex flex-wrap items-end justify-between gap-4 px-4 py-4 sm:px-5 sm:py-4.5">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.09em] text-muted">
+                    {active.code === 'SPR' ? 'SPRINT DISTANCE' : 'RACE DISTANCE'}
+                  </p>
+                  <div className="mt-1 flex items-baseline gap-1.5 font-display tabular-nums">
+                    <span className="text-[28px] font-bold leading-none tracking-tight text-ink sm:text-[32px]">
+                      Lap {lapCurrent || 1}
+                    </span>
+                    {lapTotal ? (
+                      <span className="text-[17px] font-semibold text-muted sm:text-[19px]">
+                        / {lapTotal}
+                      </span>
+                    ) : null}
+                  </div>
+                  {lapTotal && lapCurrent ? (
+                    <p className="mt-1 text-[11.5px] font-medium text-muted">
+                      {isLiveSession && lapTotal > lapCurrent
+                        ? `${lapTotal - lapCurrent} ${lapTotal - lapCurrent === 1 ? 'lap' : 'laps'} remaining`
+                        : 'Full distance completed'}
+                    </p>
+                  ) : null}
+                </div>
+
+                {fastestLapMeta?.time && (
+                  <div className="text-left sm:text-right">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-[#7E22CE]">
+                      FASTEST LAP
+                    </p>
+                    <p className="mt-1 font-display text-[14px] font-bold tabular-nums text-ink sm:text-[15px]">
+                      {fastestLapMeta.acro} · {fastestLapMeta.time}
+                    </p>
+                    {fastestLapMeta.lap ? (
+                      <p className="mt-0.5 font-display text-[11px] tabular-nums text-muted">
+                        Set on Lap {fastestLapMeta.lap}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
+              {lapProgressPct != null && (
+                <div className="h-[3px] w-full bg-sage">
+                  <div
+                    className="h-full bg-pulse transition-all duration-500"
+                    style={{ width: `${lapProgressPct}%` }}
+                  />
+                </div>
+              )}
+            </>
+          ) : isQuali && qualifyingParts.length > 0 ? (
+            <div className="grid grid-cols-3 gap-2 p-3 sm:gap-3 sm:p-4">
+              {qualifyingParts.map((qp) => {
+                const isSegLive = qp.status === 'live'
+                const isSegPaused = qp.status === 'paused'
+                const isSegDone = qp.status === 'completed'
+                const segClock =
+                  isSegLive || isSegPaused
+                    ? computeExtrapolatedClock(
+                      {
+                        remaining: qp.remaining,
+                        utc: qp.clockUtc,
+                        extrapolating: qp.extrapolating,
+                      },
+                      nowMs,
+                      { trimZeroHours: true },
+                    )
+                    : qp.remaining
+
+                return (
+                  <div
+                    key={qp.id}
+                    className={`rounded-[16px] border px-3 py-2.5 transition-colors sm:px-4 sm:py-3 ${isSegLive
+                      ? 'border-brand-strong/30 bg-sage-tint/60 ring-1 ring-brand-strong/15'
+                      : isSegPaused
+                        ? 'border-amber-300/70 bg-amber-50/50'
+                        : isSegDone
+                          ? 'border-hairline bg-sage/40'
+                          : 'border-hairline/80 bg-white opacity-75'
+                      }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-display text-[12.5px] font-bold text-ink sm:text-[13.5px]">
+                        {qp.id}
+                      </span>
+                      {isSegLive ? (
+                        <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-[0.06em] text-brand-strong">
+                          <span className="h-1.5 w-1.5 rounded-full bg-pulse animate-pulse" />
+                          <span>Live</span>
+                        </span>
+                      ) : isSegPaused ? (
+                        <span className="text-[9px] font-bold uppercase tracking-[0.06em] text-amber-700">
+                          Paused
+                        </span>
+                      ) : isSegDone ? (
+                        <span className="text-[9px] font-bold uppercase tracking-[0.06em] text-muted">
+                          Done
+                        </span>
+                      ) : (
+                        <span className="text-[9px] font-bold uppercase tracking-[0.06em] text-muted/70">
+                          Next
+                        </span>
+                      )}
+                    </div>
+
+                    <p
+                      className={`mt-1.5 font-display leading-none tabular-nums ${isSegLive || isSegPaused
+                        ? 'text-[20px] font-bold text-ink sm:text-[24px]'
+                        : isSegDone && qp.fastestLap
+                          ? 'text-[14px] font-bold text-ink sm:text-[16px]'
+                          : 'text-[17px] font-semibold text-muted sm:text-[20px]'
+                        }`}
+                    >
+                      {isSegDone && qp.fastestLap ? qp.fastestLap : segClock}
+                    </p>
+
+                    <p className="mt-1.5 truncate text-[10px] font-medium text-muted">
+                      {isSegDone && qp.fastestAcro
+                        ? `${qp.fastestAcro} · ${qp.note}`
+                        : qp.note}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            /* Practice Command Strip (FP1 / FP2 / FP3) */
+            <div className="flex flex-wrap items-end justify-between gap-4 px-4 py-4 sm:px-5">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+                  SESSION STATUS
+                </p>
+                <p className="mt-1 text-[18px] font-semibold leading-none tracking-[-0.01em] text-ink sm:text-[20px]">
+                  {isLiveSession ? 'On Track' : 'Session Completed'}
+                </p>
+              </div>
+
+              {drivers[0]?.bestLapDisplay && (
+                <div className="text-left sm:text-right">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-brand-strong">
+                    BENCHMARK
+                  </p>
+                  <p className="mt-1 font-display text-[15px] font-bold tabular-nums text-ink">
+                    {drivers[0].acro} · {drivers[0].bestLapDisplay}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Underline Sub-view Tabs */}
       <div
         role="tablist"
         aria-label="Telemetry views"
-        className="flex items-center gap-6 border-b border-hairline"
+        className="flex items-center gap-6 border-b border-hairline pt-1"
       >
         {[
           { id: 'timing', label: 'Timing' },
           { id: 'tyres', label: 'Tyre Stints' },
-          {
-            id: 'control',
-            label: controlCount > 0 ? `Race Control` : 'Race Control',
-          },
+          { id: 'control', label: 'Team Radio', badge: controlCount },
         ].map((t) => {
           const isAct = subTab === t.id
           return (
@@ -421,10 +679,15 @@ export default function F1Telemetry() {
               role="tab"
               aria-selected={isAct}
               onClick={() => setSubTab(t.id)}
-              className={`relative pb-3 text-[14px] transition-colors ${isAct ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
+              className={`relative inline-flex items-center gap-1.5 pb-3 text-[14px] transition-colors ${isAct ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
                 }`}
             >
-              {t.label}
+              <span>{t.label}</span>
+              {t.badge > 0 && (
+                <span className="rounded-full bg-sage px-1.5 py-0.5 font-display text-[10px] font-bold tabular-nums text-muted">
+                  {t.badge}
+                </span>
+              )}
               {isAct && (
                 <motion.span
                   layoutId="f1-telem-underline"
@@ -444,7 +707,10 @@ export default function F1Telemetry() {
       )}
 
       {telemetryLoading && !drivers.length ? (
-        <div className="h-[280px] animate-pulse rounded-[22px] border border-hairline bg-white" />
+        <div className="space-y-3">
+          <div className="h-[104px] animate-pulse rounded-[22px] border border-hairline bg-white" />
+          <div className="h-[320px] animate-pulse rounded-[22px] border border-hairline bg-white" />
+        </div>
       ) : !drivers.length ? (
         <div className="rounded-[22px] border border-hairline bg-white p-8 text-center">
           <p className="text-[15px] font-semibold text-ink">
@@ -460,119 +726,269 @@ export default function F1Telemetry() {
           </p>
         </div>
       ) : subTab === 'timing' ? (
+        /* ==================== SESSION-ADAPTIVE TIMING TOWER ==================== */
         <div className="overflow-hidden rounded-[22px] border border-hairline bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
-          <div className="flex items-center justify-between border-b border-hairline px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted sm:px-6">
-            <span>Driver · Sectors</span>
-            <span>Best / Gap</span>
-          </div>
+          {/* Column Header */}
+          {isRaceOrSprint ? (
+            <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted sm:px-5">
+              <span>Driver Position</span>
+              <div className="flex shrink-0 items-center gap-2 sm:gap-5">
+                <span className="w-[58px] text-right sm:w-[78px]">Last Lap</span>
+                <span className="hidden w-[82px] text-right sm:inline">Best Lap</span>
+                <span className="w-[62px] text-right sm:w-[82px]">Int / Gap</span>
+              </div>
+            </div>
+          ) : isQuali ? (
+            <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted sm:px-5">
+              <span>Driver Position</span>
+              <div className="flex shrink-0 items-center gap-2.5 sm:gap-4">
+                <span className="hidden w-[66px] text-right md:inline">
+                  {active.code === 'SQ' ? 'SQ1' : 'Q1'}
+                </span>
+                <span className="hidden w-[66px] text-right md:inline">
+                  {active.code === 'SQ' ? 'SQ2' : 'Q2'}
+                </span>
+                <span className="hidden w-[66px] text-right md:inline">
+                  {active.code === 'SQ' ? 'SQ3' : 'Q3'}
+                </span>
+                <span className="w-[74px] text-right sm:w-[82px]">Best / Gap</span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted sm:px-5">
+              <span>Driver Position</span>
+              <div className="flex shrink-0 items-center gap-2 sm:gap-5">
+                <span className="w-[58px] text-right sm:w-[78px]">Last Lap</span>
+                <span className="w-[68px] text-right sm:w-[88px]">Best / Gap</span>
+              </div>
+            </div>
+          )}
 
+          {/* Timing Rows */}
           <div className="divide-y divide-hairline/70">
             {drivers.map((d, idx) => {
+              const pos = d.pos || idx + 1
               const isLeader = idx === 0
+
+              // Qualifying elimination cutoff divider lines (P10 & P16 for 22-car grid)
+              let cutoffBanner = null
+              if (isQuali) {
+                if (pos === 10 && (activeQualiPartNum >= 2 || active?.status === 'finished')) {
+                  cutoffBanner =
+                    activeQualiPartNum === 2 && isLiveSession
+                      ? `${active.code === 'SQ' ? 'SQ3' : 'Q3'} Shootout Cutoff · Top 10 Advance`
+                      : `Eliminated in ${active.code === 'SQ' ? 'SQ2' : 'Q2'} (P11–P16)`
+                } else if (pos === 16) {
+                  cutoffBanner =
+                    activeQualiPartNum === 1 && isLiveSession
+                      ? `${active.code === 'SQ' ? 'SQ2' : 'Q2'} Cutoff · P17–P22 At Risk`
+                      : `Eliminated in ${active.code === 'SQ' ? 'SQ1' : 'Q1'} (P17–P22)`
+                }
+              }
+
+              const lastLapTone = d.lastLapOverallBest
+                ? 'font-bold text-[#7E22CE]'
+                : d.lastLapPersonalBest
+                  ? 'font-bold text-emerald-600'
+                  : 'font-semibold text-ink'
+
               return (
-                <div
-                  key={d.num || d.acro || idx}
-                  className={`flex items-center justify-between gap-3 px-4 py-3.5 transition-colors sm:px-6 ${isLeader ? 'bg-sage-tint/55' : 'hover:bg-sage/35'
-                    }`}
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <span
-                      className={`w-6 shrink-0 font-display text-[12.5px] tabular-nums ${isLeader ? 'font-bold text-brand-strong' : 'font-medium text-muted'
-                        }`}
-                    >
-                      {pad2(d.pos || idx + 1)}
-                    </span>
-
-                    <span
-                      className="h-7 w-[3px] shrink-0 rounded-full"
-                      style={{ backgroundColor: teamColour(d.colour) }}
-                    />
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate text-[14.5px] font-semibold leading-tight text-ink">
-                          {d.name}
+                <Fragment key={`${pos}-${d.num || d.acro || d.name}`}>
+                  <div
+                    className={`flex items-center justify-between gap-2 px-3 py-3 transition-colors sm:gap-4 sm:px-5 sm:py-3.5 ${isLeader
+                      ? 'bg-sage-tint/55'
+                      : d.retired
+                        ? 'bg-sage/25 opacity-75'
+                        : 'hover:bg-sage/35'
+                      }`}
+                  >
+                    {/* Left: Position + Team Accent + Full Driver Name */}
+                    <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+                      <div className="w-6 shrink-0 text-center font-display tabular-nums sm:w-7">
+                        <p
+                          className={`text-[12px] leading-none sm:text-[12.5px] ${isLeader
+                            ? 'font-bold text-brand-strong'
+                            : d.retired
+                              ? 'font-semibold text-muted/70'
+                              : 'font-semibold text-muted'
+                            }`}
+                        >
+                          {d.retired ? 'DNF' : pad2(pos)}
                         </p>
-                        <TyreBadge compound={d.currentCompound} />
+                        {isRaceOrSprint && !d.retired && d.posDelta !== 0 && (
+                          <p
+                            className={`mt-0.5 text-[9px] font-bold leading-none sm:text-[9.5px] ${d.posDelta > 0 ? 'text-emerald-600' : 'text-rose-500'
+                              }`}
+                          >
+                            {d.posDelta > 0 ? `▲${d.posDelta}` : `▼${Math.abs(d.posDelta)}`}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="mt-1 flex items-center gap-2 truncate text-[11.5px] font-medium text-muted">
-                        <span className="truncate">{d.team}</span>
-                        {d.laps > 0 && (
-                          <span className="shrink-0 font-display text-[11px] tabular-nums">
-                            · {d.laps}L
-                          </span>
-                        )}
-                        {(d.s1 || d.s2 || d.s3) && (
-                          <span className="hidden shrink-0 items-center gap-1.5 font-display text-[11px] tabular-nums sm:inline-flex">
-                            <span>·</span>
-                            <span
-                              className={
-                                d.purpleS1
-                                  ? 'rounded bg-purple-50 px-1 font-bold text-[#7E22CE]'
-                                  : 'text-muted'
-                              }
-                            >
-                              {d.s1 || '–'}
-                            </span>
-                            <span className="text-muted/40">/</span>
-                            <span
-                              className={
-                                d.purpleS2
-                                  ? 'rounded bg-purple-50 px-1 font-bold text-[#7E22CE]'
-                                  : 'text-muted'
-                              }
-                            >
-                              {d.s2 || '–'}
-                            </span>
-                            <span className="text-muted/40">/</span>
-                            <span
-                              className={
-                                d.purpleS3
-                                  ? 'rounded bg-purple-50 px-1 font-bold text-[#7E22CE]'
-                                  : 'text-muted'
-                              }
-                            >
-                              {d.s3 || '–'}
-                            </span>
-                          </span>
+                      <span
+                        className="h-5 w-[3px] shrink-0 rounded-full sm:h-6"
+                        style={{ backgroundColor: teamColour(d.colour) }}
+                      />
+
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+                        <p className="text-[13px] font-semibold leading-[1.25] tracking-[-0.01em] text-ink sm:truncate sm:text-[14.5px]">
+                          {d.name}
+                        </p>
+                        {isRaceOrSprint && isLiveSession && (
+                          <TyreBadge compound={d.currentCompound} />
                         )}
                       </div>
                     </div>
+
+                    {/* Right: Session-Specific Timing Columns */}
+                    {isRaceOrSprint ? (
+                      <div className="flex shrink-0 items-center gap-2 font-display tabular-nums sm:gap-5">
+                        {/* Previous / Last Lap Column */}
+                        <div className="w-[58px] text-right sm:w-[78px]">
+                          <p className={`text-[12px] sm:text-[13px] ${lastLapTone}`}>
+                            {d.retired
+                              ? '—'
+                              : d.inPit
+                                ? 'IN PIT'
+                                : d.lastLapDisplay || '—'}
+                          </p>
+                        </div>
+
+                        {/* Best Lap Column (Desktop) */}
+                        <div className="hidden w-[82px] text-right sm:block">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            {d.isOverallFastestLap && (
+                              <span className="rounded bg-purple-50 px-1 py-0.5 text-[8.5px] font-bold text-[#7E22CE]">
+                                FL
+                              </span>
+                            )}
+                            <span
+                              className={`text-[12.5px] ${d.isOverallFastestLap
+                                ? 'font-bold text-[#7E22CE]'
+                                : 'font-medium text-muted'
+                                }`}
+                            >
+                              {d.bestLapDisplay || '—'}
+                            </span>
+                          </div>
+                          {d.bestLapNum ? (
+                            <p className="mt-0.5 text-[10px] text-muted/75">Lap {d.bestLapNum}</p>
+                          ) : null}
+                        </div>
+
+                        {/* Interval & Leader Gap Column */}
+                        <div className="w-[62px] text-right sm:w-[82px]">
+                          {isLeader ? (
+                            <>
+                              <p className="text-[12px] font-bold text-brand-strong sm:text-[13px]">
+                                Leader
+                              </p>
+                              {d.laps > 0 && (
+                                <p className="mt-0.5 text-[9.5px] font-medium text-muted sm:text-[10px]">
+                                  Lap {d.laps}
+                                </p>
+                              )}
+                            </>
+                          ) : d.retired ? (
+                            <p className="text-[11.5px] font-semibold text-rose-600 sm:text-[12px]">
+                              Retired
+                            </p>
+                          ) : (
+                            <>
+                              <p
+                                className={`text-[12px] font-bold sm:text-[13px] ${d.inDrs || d.catching ? 'text-emerald-600' : 'text-ink'
+                                  }`}
+                              >
+                                {d.intervalDisplay || d.gapToLeaderDisplay || '—'}
+                              </p>
+                              {d.gapToLeaderDisplay &&
+                                d.gapToLeaderDisplay !== d.intervalDisplay ? (
+                                <p className="mt-0.5 text-[9.5px] font-medium text-muted sm:text-[10px]">
+                                  {d.gapToLeaderDisplay}
+                                </p>
+                              ) : d.laps > 0 ? (
+                                <p className="mt-0.5 text-[9.5px] font-medium text-muted sm:text-[10px]">
+                                  L{d.laps}
+                                </p>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ) : isQuali ? (
+                      <div className="flex shrink-0 items-center gap-2.5 font-display tabular-nums sm:gap-4">
+                        <span className="hidden w-[66px] text-right text-[12px] font-medium text-muted md:inline">
+                          {d.q1 || '—'}
+                        </span>
+                        <span className="hidden w-[66px] text-right text-[12px] font-medium text-muted md:inline">
+                          {d.q2 || '—'}
+                        </span>
+                        <span className="hidden w-[66px] text-right text-[12px] font-semibold text-ink md:inline">
+                          {d.q3 || '—'}
+                        </span>
+
+                        <div className="w-[74px] text-right sm:w-[82px]">
+                          <p className="text-[12.5px] font-bold text-ink sm:text-[13.5px]">
+                            {d.bestLapDisplay || (d.inPit ? 'In Pit' : 'No time')}
+                          </p>
+                          <p className="mt-0.5 text-[10px] font-medium text-muted sm:text-[10.5px]">
+                            {isLeader && d.bestLapDisplay
+                              ? 'P1 Benchmark'
+                              : d.gapToLeaderDisplay ||
+                              (isLiveSession && d.lastLapDisplay ? `Last ${d.lastLapDisplay}` : '')}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      /* Practice Columns */
+                      <div className="flex shrink-0 items-center gap-2 font-display tabular-nums sm:gap-5">
+                        <div className="w-[58px] text-right sm:w-[78px]">
+                          <p className={`text-[12px] sm:text-[12.5px] ${lastLapTone}`}>
+                            {d.inPit ? 'IN PIT' : d.lastLapDisplay || '—'}
+                          </p>
+                        </div>
+
+                        <div className="w-[68px] text-right sm:w-[88px]">
+                          <p className="text-[12.5px] font-bold text-ink sm:text-[13.5px]">
+                            {d.bestLapDisplay || 'No time'}
+                          </p>
+                          <p className="mt-0.5 text-[10px] font-medium text-muted sm:text-[10.5px]">
+                            {isLeader && d.bestLapDisplay
+                              ? d.topSpeed
+                                ? `${d.topSpeed} km/h`
+                                : 'Fastest'
+                              : [d.gapToLeaderDisplay, d.topSpeed ? `${d.topSpeed}` : '']
+                                .filter(Boolean)
+                                .join(' · ')}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="shrink-0 text-right font-display tabular-nums">
-                    <p className="text-[13.5px] font-bold text-ink sm:text-[14px]">
-                      {d.bestLapDisplay ||
-                        (d.statusText && d.statusText !== 'Classified' ? d.statusText : 'No time')}
-                    </p>
-                    <p className="mt-0.5 text-[11px] font-medium text-muted">
-                      {d.gapDisplay
-                        ? d.gapDisplay
-                        : isLeader && d.bestLapDisplay
-                          ? 'Fastest'
-                          : ''}
-                      {d.topSpeed
-                        ? `${d.gapDisplay || (isLeader && d.bestLapDisplay) ? ' · ' : ''}${d.topSpeed} km/h`
-                        : ''}
-                    </p>
-                  </div>
-                </div>
+                  {cutoffBanner && (
+                    <div className="flex items-center justify-between bg-amber-50/55 px-4 py-1.5 text-[9.5px] font-bold uppercase tracking-[0.09em] text-amber-800 sm:px-5">
+                      <span>{cutoffBanner}</span>
+                      <span>Cutoff</span>
+                    </div>
+                  )}
+                </Fragment>
               )
             })}
           </div>
         </div>
       ) : subTab === 'tyres' ? (
+        /* ==================== TYRE STINTS STRATEGY ==================== */
         <div className="overflow-hidden rounded-[22px] border border-hairline bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between border-b border-hairline px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted sm:px-6">
-            <span>Driver</span>
-            <span>Compound & Lap Window</span>
+            <span>Driver · Pit Stops</span>
+            <span>Stint Progression</span>
           </div>
 
           <div className="divide-y divide-hairline/70">
             {drivers.map((d, idx) => (
               <div
-                key={d.num || idx}
+                key={`${d.pos || idx + 1}-${d.num || d.acro}`}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6"
               >
                 <div className="flex min-w-0 items-center gap-3">
@@ -587,6 +1003,9 @@ export default function F1Telemetry() {
                     <p className="truncate text-[14.5px] font-semibold text-ink">{d.name}</p>
                     <p className="truncate text-[11.5px] text-muted">
                       {d.team}
+                      {d.pitStops > 0
+                        ? ` · ${d.pitStops} ${d.pitStops === 1 ? 'stop' : 'stops'}`
+                        : ''}
                       {d.laps ? ` · ${d.laps} laps` : ''}
                     </p>
                   </div>
@@ -601,10 +1020,14 @@ export default function F1Telemetry() {
                       >
                         <TyreBadge compound={st.compound} />
                         <span>
-                          L{st.lapStart}–{st.lapEnd}
+                          {st.laps != null
+                            ? `${st.laps}L`
+                            : `L${st.lapStart}–${st.lapEnd}`}
                         </span>
                       </div>
                     ))
+                  ) : d.currentCompound ? (
+                    <TyreBadge compound={d.currentCompound} showLabel age={d.tyreAge} />
                   ) : (
                     <span className="text-[11.5px] text-muted">No stint data</span>
                   )}
@@ -614,16 +1037,23 @@ export default function F1Telemetry() {
           </div>
         </div>
       ) : (
-        <div className="space-y-5">
-          {teamRadio.length > 0 && (
+        /* ==================== RACE CONTROL & TEAM RADIO ==================== */
+        <div className="space-y-4">
+          {teamRadio.length > 0 ? (
             <div className="overflow-hidden rounded-[22px] border border-hairline bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-5">
-              <div className="mb-3 flex items-center gap-2">
-                <Volume2 size={14} className="text-brand-strong" />
-                <h3 className="text-[14px] font-semibold text-ink">Team Radio</h3>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Volume2 size={14} className="text-brand-strong" />
+                  <h3 className="text-[14px] font-semibold text-ink">Team Radio</h3>
+                </div>
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted">
+                  IST
+                </span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {teamRadio.map((clip) => {
                   const isPlaying = playingId === clip.id
+                  const clipTime = clip.date ? formatF1TimeIST(clip.date) : ''
                   return (
                     <button
                       key={clip.id}
@@ -643,7 +1073,11 @@ export default function F1Telemetry() {
                           <p className="truncate text-[13px] font-semibold text-ink">
                             <span className="font-display font-bold">{clip.acro}</span> · {clip.name}
                           </p>
-                          <p className="truncate text-[11px] text-muted">{clip.team}</p>
+                          <p className="truncate text-[11px] text-muted">
+                            {[clip.team, clipTime && clipTime !== 'TBA' ? clipTime : '']
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
                         </div>
                       </div>
                       <span
@@ -657,9 +1091,11 @@ export default function F1Telemetry() {
                 })}
               </div>
             </div>
+          ) : (
+            <p className="rounded-[22px] border border-hairline bg-white p-6 text-center text-[13px] text-muted">
+              No team radio clips available for this session yet.
+            </p>
           )}
-
-
         </div>
       )}
     </div>
