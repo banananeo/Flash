@@ -171,7 +171,14 @@ async function fetchJsonSafe(url, timeoutMs = 5500) {
 
 const cache = {
   schedule: { ts: 0, data: null },
-  espnSeason: { ts: 0, year: 0, events: [], winsByDriver: new Map(), winsByTeam: new Map() },
+  espnSeason: {
+    ts: 0,
+    year: 0,
+    events: [],
+    winsByDriver: new Map(),
+    winsByTeam: new Map(),
+    roundsMeta: [],
+  },
   liveStandings: { ts: 0, data: null },
   liveHeader: { ts: 0, data: null },
 };
@@ -272,6 +279,7 @@ async function getEspnSeasonMeta(year = new Date().getUTCFullYear(), force = fal
     !force &&
     cache.espnSeason.year === year &&
     cache.espnSeason.events.length &&
+    cache.espnSeason.roundsMeta?.length &&
     Date.now() - cache.espnSeason.ts < 30 * 60 * 1000
   ) {
     return cache.espnSeason;
@@ -285,29 +293,80 @@ async function getEspnSeasonMeta(year = new Date().getUTCFullYear(), force = fal
 
     const winsByDriver = new Map();
     const winsByTeam = new Map();
-    for (const ev of events) {
-      const raceComp = (ev?.competitions || []).find(
+    const roundsMeta = [];
+
+    events.forEach((ev, idx) => {
+      const comps = Array.isArray(ev?.competitions) ? ev.competitions : [];
+      const raceComp = comps.find(
         (c) => String(c?.type?.abbreviation || '').toUpperCase() === 'RACE',
       );
-      const isDone =
+      const sprintComp = comps.find((c) => {
+        const abbr = String(c?.type?.abbreviation || '').toUpperCase();
+        const text = String(c?.type?.text || '').toLowerCase();
+        return abbr === 'SR' || abbr === 'SPR' || text === 'sprint';
+      });
+      const hasSprint = Boolean(
+        sprintComp && String(sprintComp?.status?.type?.name || '').toUpperCase() !== 'STATUS_CANCELED',
+      );
+      const isRaceDone =
         String(raceComp?.status?.type?.state || '').toLowerCase() === 'post' ||
         (String(ev?.status?.type?.name || '').toUpperCase() === 'STATUS_FINAL' &&
           (!raceComp?.date || Date.parse(raceComp.date) <= Date.now()));
-      if (!isDone || !Array.isArray(raceComp?.competitors)) continue;
-      const winner = raceComp.competitors.find((c) => c.winner === true || Number(c.order) === 1);
-      const rawName = winner?.athlete?.fullName || winner?.athlete?.displayName || '';
-      const fullName = normKey(rawName);
-      const lastKey = lastNameKey(rawName);
-      if (fullName) winsByDriver.set(fullName, (winsByDriver.get(fullName) || 0) + 1);
-      if (lastKey) winsByDriver.set(`last:${lastKey}`, (winsByDriver.get(`last:${lastKey}`) || 0) + 1);
+      const isSprintDone = Boolean(
+        sprintComp && String(sprintComp?.status?.type?.state || '').toLowerCase() === 'post',
+      );
 
-      const mfg = winner?.vehicle?.manufacturer || '';
-      const known = lookupKnownDriver(rawName, winner?.athlete?.abbreviation || '');
-      const tKey = canonicalTeamKey(mfg, known?.constructorId || '');
-      if (tKey) winsByTeam.set(tKey, (winsByTeam.get(tKey) || 0) + 1);
-    }
+      const posByAthleteId = new Map();
+      const posByName = new Map();
+      const mfgByAthleteId = new Map();
 
-    cache.espnSeason = { ts: Date.now(), year, events, winsByDriver, winsByTeam };
+      if (isRaceDone && Array.isArray(raceComp?.competitors)) {
+        for (const c of raceComp.competitors) {
+          const athId = String(c?.id || c?.athlete?.id || '');
+          const order = Number(c?.order);
+          const pos = Number.isFinite(order) && order > 0 ? order : null;
+          const cName = c?.athlete?.fullName || c?.athlete?.displayName || '';
+          const nFull = normKey(cName);
+          const nLast = lastNameKey(cName);
+          const cMfg = c?.vehicle?.manufacturer || '';
+          if (athId && pos != null) posByAthleteId.set(athId, pos);
+          if (athId && cMfg) mfgByAthleteId.set(athId, cMfg);
+          if (nFull && pos != null) posByName.set(nFull, pos);
+          if (nLast && pos != null && !posByName.has(`last:${nLast}`)) {
+            posByName.set(`last:${nLast}`, pos);
+          }
+        }
+
+        const winner = raceComp.competitors.find((c) => c.winner === true || Number(c.order) === 1);
+        const rawName = winner?.athlete?.fullName || winner?.athlete?.displayName || '';
+        const fullName = normKey(rawName);
+        const lastKey = lastNameKey(rawName);
+        if (fullName) winsByDriver.set(fullName, (winsByDriver.get(fullName) || 0) + 1);
+        if (lastKey) winsByDriver.set(`last:${lastKey}`, (winsByDriver.get(`last:${lastKey}`) || 0) + 1);
+
+        const mfg = winner?.vehicle?.manufacturer || '';
+        const known = lookupKnownDriver(rawName, winner?.athlete?.abbreviation || '');
+        const tKey = canonicalTeamKey(mfg, known?.constructorId || '');
+        if (tKey) winsByTeam.set(tKey, (winsByTeam.get(tKey) || 0) + 1);
+      }
+
+      const fullRaceName = cleanSponsorPrefix(ev?.name || 'Grand Prix');
+      roundsMeta.push({
+        round: idx + 1,
+        eventId: String(ev?.id || ''),
+        raceName: shortenGpName(fullRaceName),
+        fullRaceName,
+        locality: ev?.circuit?.address?.city || '',
+        hasSprint,
+        isRaceDone,
+        isSprintDone,
+        posByAthleteId,
+        posByName,
+        mfgByAthleteId,
+      });
+    });
+
+    cache.espnSeason = { ts: Date.now(), year, events, winsByDriver, winsByTeam, roundsMeta };
     return cache.espnSeason;
   });
 }
@@ -562,6 +621,199 @@ function cleanSponsorPrefix(gpName = '') {
   return m ? m[1].trim() : stripped;
 }
 
+function shortenGpName(gpName = '') {
+  const clean = cleanSponsorPrefix(gpName).replace(/\s+in\s+[A-Z][\w\s-]+$/i, '').trim();
+  const ofMatch = clean.match(/^Grand Prix of\s+(.+)$/i);
+  if (ofMatch) return `${ofMatch[1].trim()} GP`;
+  return clean.replace(/\s+Grand Prix$/i, ' GP');
+}
+
+function buildSeasonBreakdowns(liveJson, espnSeason, { teamHints = new Map(), hdr = null } = {}) {
+  const driverRacesByAcro = new Map();
+  const driverRacesByName = new Map();
+  const teamRacesByKey = new Map();
+
+  const roundsMeta = espnSeason?.roundsMeta || [];
+  if (!liveJson?.children?.length || !roundsMeta.length) {
+    return { driverRacesByAcro, driverRacesByName, teamRacesByKey };
+  }
+
+  const dChild =
+    (liveJson.children || []).find((c) => String(c?.name || '').toLowerCase().includes('driver')) ||
+    liveJson.children[0];
+  const cChild =
+    (liveJson.children || []).find((c) =>
+      String(c?.name || '').toLowerCase().includes('constructor'),
+    ) || liveJson.children[1];
+
+  const dEntries = dChild?.standings?.entries || [];
+  const cEntries = cChild?.standings?.entries || [];
+
+  const espnTeamPtsByKey = new Map();
+  for (const ce of cEntries) {
+    const rawTeam = ce?.team?.displayName || ce?.team?.name || '';
+    const tKey = canonicalTeamKey(rawTeam);
+    if (!tKey) continue;
+    if (!teamRacesByKey.has(tKey)) teamRacesByKey.set(tKey, []);
+    const byEv = new Map();
+    for (const s of ce?.stats || []) {
+      if (s?.id) {
+        const val = Number(s.value);
+        byEv.set(String(s.id), Number.isFinite(val) ? val : 0);
+      }
+    }
+    espnTeamPtsByKey.set(tKey, byEv);
+  }
+
+  const driverInfos = dEntries.map((de) => {
+    const ath = de?.athlete || {};
+    const athId = String(ath.id || '');
+    const rawName = ath.displayName || ath.name || 'Unknown';
+    const nFull = normKey(rawName);
+    const nLast = lastNameKey(rawName);
+    const known = lookupKnownDriver(rawName, ath.abbreviation);
+    const acro = makeAcro(ath.abbreviation, rawName, known);
+    const hdrMeta = hdr?.driverMetaByName?.get(nFull) || hdr?.driverMetaByLast?.get(nLast) || null;
+    const defaultTeamKey =
+      (known?.constructorId ? canonicalTeamKey('', known.constructorId) : '') ||
+      teamHints.get(acro) ||
+      teamHints.get(nFull) ||
+      teamHints.get(`last:${nLast}`) ||
+      (hdrMeta?.team ? canonicalTeamKey(hdrMeta.team) : '');
+
+    if (defaultTeamKey && !teamRacesByKey.has(defaultTeamKey)) {
+      teamRacesByKey.set(defaultTeamKey, []);
+    }
+
+    const statByEventId = new Map();
+    for (const s of de?.stats || []) {
+      if (s?.id) statByEventId.set(String(s.id), s);
+    }
+
+    return {
+      athId,
+      name: rawName,
+      nFull,
+      nLast,
+      acro,
+      defaultTeamKey,
+      statByEventId,
+      races: [],
+    };
+  });
+
+  for (const rm of roundsMeta) {
+    if (!rm.isRaceDone && !rm.isSprintDone) continue;
+    const evId = rm.eventId;
+    if (!evId) continue;
+
+    const byTeam = new Map();
+    for (const tKey of teamRacesByKey.keys()) byTeam.set(tKey, []);
+
+    let roundCode = '';
+    let anyPlayed = false;
+
+    for (const di of driverInfos) {
+      const st = di.statByEventId.get(evId);
+      if (!st || st.played !== true) continue;
+      anyPlayed = true;
+
+      const code = String(st.abbreviation || st.name || '').toUpperCase();
+      if (!roundCode && code) roundCode = code;
+
+      const rawVal = Number(st.value);
+      const pts = Number.isFinite(rawVal)
+        ? rawVal
+        : Number(String(st.displayValue || '').trim()) || 0;
+
+      const pos =
+        (di.athId && rm.posByAthleteId.get(di.athId)) ||
+        rm.posByName.get(di.nFull) ||
+        rm.posByName.get(`last:${di.nLast}`) ||
+        null;
+
+      di.races.push({
+        round: rm.round,
+        code,
+        raceName: rm.raceName,
+        hasSprint: rm.hasSprint,
+        pos,
+        points: pts,
+      });
+
+      const roundMfgKey = di.athId && rm.mfgByAthleteId.has(di.athId)
+        ? canonicalTeamKey(rm.mfgByAthleteId.get(di.athId))
+        : '';
+      const tKey = di.defaultTeamKey || roundMfgKey;
+      if (tKey) {
+        if (!byTeam.has(tKey)) {
+          byTeam.set(tKey, []);
+          teamRacesByKey.set(tKey, []);
+        }
+        byTeam.get(tKey).push({
+          athId: di.athId,
+          acro: di.acro,
+          pos,
+          points: pts,
+          roundMfgKey,
+        });
+      }
+    }
+
+    if (!anyPlayed) continue;
+
+    // Rebalance mid-season temporary seat swaps (e.g. 3 drivers under primary team vs 1 under partner team)
+    const overTeams = [...byTeam.entries()].filter(([, list]) => list.length > 2);
+    const underTeams = [...byTeam.entries()].filter(([, list]) => list.length < 2);
+    for (const [, oList] of overTeams) {
+      for (const [uKey, uList] of underTeams) {
+        if (uList.length >= 2 || oList.length <= 2) continue;
+        const targetUPts = espnTeamPtsByKey.get(uKey)?.get(evId);
+        const curUPts = uList.reduce((sum, x) => sum + x.points, 0);
+        let pickIdx = oList.findIndex(
+          (d) => d.roundMfgKey === uKey && (targetUPts == null || curUPts + d.points === targetUPts),
+        );
+        if (pickIdx === -1 && targetUPts != null) {
+          pickIdx = oList.findIndex((d) => curUPts + d.points === targetUPts);
+        }
+        if (pickIdx === -1) {
+          pickIdx = oList.findIndex((d) => d.roundMfgKey === uKey);
+        }
+        if (pickIdx === -1) pickIdx = 0;
+        const [moved] = oList.splice(pickIdx, 1);
+        uList.push(moved);
+      }
+    }
+
+    for (const [tKey, list] of byTeam.entries()) {
+      list.sort((a, b) => (a.pos ?? 99) - (b.pos ?? 99) || b.points - a.points);
+      const combinedPts = list.reduce((sum, x) => sum + x.points, 0);
+      teamRacesByKey.get(tKey)?.push({
+        round: rm.round,
+        code: roundCode,
+        raceName: rm.raceName,
+        hasSprint: rm.hasSprint,
+        points: combinedPts,
+        drivers: list.map((d) => ({
+          acro: d.acro,
+          pos: d.pos,
+          points: d.points,
+        })),
+      });
+    }
+  }
+
+  for (const di of driverInfos) {
+    if (di.acro) driverRacesByAcro.set(di.acro, di.races);
+    if (di.nFull) driverRacesByName.set(di.nFull, di.races);
+    if (di.nLast && !driverRacesByName.has(`last:${di.nLast}`)) {
+      driverRacesByName.set(`last:${di.nLast}`, di.races);
+    }
+  }
+
+  return { driverRacesByAcro, driverRacesByName, teamRacesByKey };
+}
+
 // ==================== 1. DRIVER STANDINGS ====================
 export async function fetchFreshDriverStandings({ force = false } = {}) {
   const [liveStRes, archiveRes, liveHdrRes, schedRes, espnSeasonRes] = await Promise.allSettled([
@@ -684,17 +936,37 @@ export async function fetchFreshDriverStandings({ force = false } = {}) {
     jSeason || schedJson?.MRData?.RaceTable?.season || new Date().getUTCFullYear(),
   );
 
-  const finalRows = (useLive ? liveRows : jRows).map((r, i) => ({
-    pos: i + 1,
-    num: r.num,
-    name: r.name,
-    acro: r.acro,
-    team: r.team,
-    colour: r.colour,
-    points: r.points,
-    wins: r.wins,
-    gap: 0,
-  }));
+  const teamHints = new Map();
+  for (const r of [...jRows, ...liveRows]) {
+    const tk = canonicalTeamKey(r.team, r.constructorId || '');
+    if (!tk) continue;
+    if (r.acro) teamHints.set(r.acro, tk);
+    if (r.name) {
+      teamHints.set(normKey(r.name), tk);
+      teamHints.set(`last:${lastNameKey(r.name)}`, tk);
+    }
+  }
+  const breakdowns = buildSeasonBreakdowns(liveJson, espnSeason, { teamHints, hdr });
+
+  const finalRows = (useLive ? liveRows : jRows).map((r, i) => {
+    const races =
+      breakdowns.driverRacesByAcro.get(r.acro) ||
+      breakdowns.driverRacesByName.get(normKey(r.name)) ||
+      breakdowns.driverRacesByName.get(`last:${lastNameKey(r.name)}`) ||
+      [];
+    return {
+      pos: i + 1,
+      num: r.num,
+      name: r.name,
+      acro: r.acro,
+      team: r.team,
+      colour: r.colour,
+      points: r.points,
+      wins: r.wins,
+      gap: 0,
+      races,
+    };
+  });
 
   const leaderPts = finalRows.length ? finalRows[0].points : 0;
   for (const r of finalRows) r.gap = leaderPts - r.points;
@@ -799,14 +1071,20 @@ export async function fetchFreshConstructorStandings({ force = false } = {}) {
     jSeason || schedJson?.MRData?.RaceTable?.season || new Date().getUTCFullYear(),
   );
 
-  const finalRows = (useLive ? liveRows : jRows).map((r, i) => ({
-    pos: i + 1,
-    team: r.team,
-    colour: r.colour,
-    points: r.points,
-    wins: r.wins,
-    gap: 0,
-  }));
+  const breakdowns = buildSeasonBreakdowns(liveJson, espnSeason, { hdr });
+
+  const finalRows = (useLive ? liveRows : jRows).map((r, i) => {
+    const tKey = canonicalTeamKey(r.team, r.constructorId || '');
+    return {
+      pos: i + 1,
+      team: r.team,
+      colour: r.colour,
+      points: r.points,
+      wins: r.wins,
+      gap: 0,
+      races: breakdowns.teamRacesByKey.get(tKey) || [],
+    };
+  });
 
   const leaderPts = finalRows.length ? finalRows[0].points : 0;
   for (const r of finalRows) r.gap = leaderPts - r.points;

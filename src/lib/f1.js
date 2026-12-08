@@ -74,10 +74,12 @@ function tableOf(json) {
   }
 }
 
-// Row: { pos, num, name, acro, team, colour, points, wins, gap }
+// Row: { pos, num, name, acro, team, colour, points, wins, gap, races }
 export function normalizeDriverStandings(json) {
   if (json?.normalized && Array.isArray(json.rows)) {
-    const rows = [...json.rows].sort((a, b) => a.pos - b.pos)
+    const rows = json.rows
+      .map((r) => ({ ...r, races: Array.isArray(r.races) ? r.races : [] }))
+      .sort((a, b) => a.pos - b.pos)
     const leader = rows.length ? rows[0].points : 0
     for (const r of rows) r.gap = leader - r.points
     return { season: String(json.season || ''), round: String(json.round || ''), rows }
@@ -97,6 +99,7 @@ export function normalizeDriverStandings(json) {
       points: Number(s?.points) || 0,
       wins: Number(s?.wins) || 0,
       gap: 0,
+      races: [],
     }
   })
   rows.sort((a, b) => a.pos - b.pos)
@@ -105,10 +108,12 @@ export function normalizeDriverStandings(json) {
   return { season, round, rows }
 }
 
-// Row: { pos, team, colour, points, wins, gap }
+// Row: { pos, team, colour, points, wins, gap, races }
 export function normalizeTeamStandings(json) {
   if (json?.normalized && Array.isArray(json.rows)) {
-    const rows = [...json.rows].sort((a, b) => a.pos - b.pos)
+    const rows = json.rows
+      .map((r) => ({ ...r, races: Array.isArray(r.races) ? r.races : [] }))
+      .sort((a, b) => a.pos - b.pos)
     const leader = rows.length ? rows[0].points : 0
     for (const r of rows) r.gap = leader - r.points
     return { season: String(json.season || ''), round: String(json.round || ''), rows }
@@ -123,6 +128,7 @@ export function normalizeTeamStandings(json) {
       points: Number(s?.points) || 0,
       wins: Number(s?.wins) || 0,
       gap: 0,
+      races: [],
     }
   })
   rows.sort((a, b) => a.pos - b.pos)
