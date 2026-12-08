@@ -35,6 +35,7 @@ const initialView = (() => {
   try {
     const p = new URLSearchParams(window.location.search)
     const v = p.get('view')
+    if (v === 'auction' || p.has('room')) return 'auction'
     if (v === 'f1') return 'f1'
     if (v === 'scores' || p.has('match') || p.has('sport')) return 'scores'
   } catch { /* ignore */ }
@@ -204,14 +205,29 @@ export const POPULAR_CRICKET_TEAMS = [
 ]
 
 export const useScoreStore = create((set, get) => ({
-  view: initialView, // home | scores | f1
+  view: initialView, // home | scores | f1 | auction
+  activeAuctionRoomCode: '',
+  setActiveAuctionRoomCode: (code) => set({ activeAuctionRoomCode: String(code || '') }),
   setView: (view) => {
-    const nextView = view === 'f1' ? 'f1' : view === 'scores' ? 'scores' : 'home'
+    const nextView =
+      view === 'auction'
+        ? 'auction'
+        : view === 'f1'
+          ? 'f1'
+          : view === 'scores'
+            ? 'scores'
+            : 'home'
     set({ view: nextView })
     try {
       const params = new URLSearchParams(window.location.search)
-      if (nextView === 'f1' || nextView === 'scores') params.set('view', nextView)
-      else params.delete('view')
+      if (nextView === 'f1' || nextView === 'scores' || nextView === 'auction') {
+        params.set('view', nextView)
+      } else {
+        params.delete('view')
+      }
+      if (nextView !== 'auction') {
+        params.delete('room')
+      }
       const qs = params.toString()
       window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : ''))
     } catch { /* ignore */ }

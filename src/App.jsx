@@ -11,6 +11,7 @@ import { useScoreStore } from './store/useScoreStore'
 import { useF1Store } from './store/useF1Store'
 
 const F1Section = lazy(() => import('./components/F1/F1Section'))
+const AuctionSection = lazy(() => import('./components/Auction/AuctionSection'))
 const ScoreboardModal = lazy(() => import('./components/LiveScores/ScoreboardModal'))
 
 function SectionFallback() {
@@ -73,7 +74,9 @@ export default function App() {
         <main>
           <ErrorBoundary key={view}>
             <Suspense fallback={<SectionFallback />}>
-              {view === 'f1' ? (
+              {view === 'auction' ? (
+                <AuctionSection />
+              ) : view === 'f1' ? (
                 <F1Section />
               ) : view === 'scores' ? (
                 <LiveScoresSection />

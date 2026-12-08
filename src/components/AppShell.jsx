@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useScoreStore } from '../store/useScoreStore'
 import flashSymbol from '../assets/icons/flash-symbol.svg'
+import auctionNavIcon from '../assets/icons/auction.svg'
 
 const BOLT_VARIANTS = [
   {
@@ -247,15 +248,32 @@ function F1NavIcon({ active }) {
   )
 }
 
+function AuctionNavIcon({ active }) {
+  return (
+    <img
+      src={auctionNavIcon}
+      alt=""
+      width={22}
+      height={22}
+      aria-hidden="true"
+      className={`block shrink-0 transition-opacity ${
+        active ? 'opacity-100' : 'opacity-55 grayscale'
+      }`}
+    />
+  )
+}
+
 const NAV_ITEMS = [
   { id: 'home', mobileLabel: 'Home', desktopLabel: 'Home' },
   { id: 'scores', mobileLabel: 'Scores', desktopLabel: 'Live Scores' },
-  { id: 'f1', mobileLabel: 'Formula 1', desktopLabel: 'Formula 1' },
+  { id: 'f1', mobileLabel: 'Racing', desktopLabel: 'Formula 1' },
+  { id: 'auction', mobileLabel: 'Auction', desktopLabel: 'IPL Auction' },
 ]
 
 export function TopBar() {
   const view = useScoreStore((s) => s.view)
   const setView = useScoreStore((s) => s.setView)
+  const activeAuctionRoomCode = useScoreStore((s) => s.activeAuctionRoomCode)
   const [strikeId, setStrikeId] = useState(0)
   const [striking, setStriking] = useState(false)
   const clickTimesRef = useRef([])
@@ -359,11 +377,17 @@ export function TopBar() {
             })}
           </nav>
 
-          <div className="flex items-center gap-3" />
+          <div className="flex items-center gap-3">
+            {view === 'auction' && activeAuctionRoomCode ? (
+              <span className="rounded-full bg-sage px-3 py-[7px] font-sans text-[11px] font-bold tracking-[0.04em] text-muted">
+                ROOM  {activeAuctionRoomCode}
+              </span>
+            ) : null}
+          </div>
         </div>
 
         {/* Mobile Top Bar */}
-        <div className="mx-auto flex h-[58px] max-w-[480px] items-center justify-between px-6 sm:max-w-[640px] lg:hidden">
+        <div className="mx-auto flex h-[58px] max-w-[480px] items-center justify-between px-5 sm:max-w-[640px] lg:hidden">
           <motion.button
             type="button"
             whileTap={{ scale: 0.92 }}
@@ -379,8 +403,18 @@ export function TopBar() {
               className={`h-[23px] w-[23px] object-contain transition-all duration-300 ${striking ? 'scale-110 drop-shadow-[0_0_10px_rgba(20,184,166,0.9)]' : ''
                 }`}
             />
-
+            {view === 'auction' ? (
+              <span className="font-display text-[22px] font-bold leading-none text-ink">
+                flash
+              </span>
+            ) : null}
           </motion.button>
+
+          {view === 'auction' ? (
+            <span className="rounded-full bg-sage-leader px-3 py-[6px] text-[10.5px] font-bold tracking-[0.04em] text-brand-strong">
+              {activeAuctionRoomCode ? `ROOM ${activeAuctionRoomCode}` : 'IPL AUCTION'}
+            </span>
+          ) : null}
         </div>
       </header>
     </>
@@ -402,7 +436,7 @@ export function BottomNav() {
       aria-label="Bottom navigation"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-[max(14px,calc(env(safe-area-inset-bottom)+8px))] lg:hidden"
     >
-      <div className="ios-glass-capsule pointer-events-auto grid w-full max-w-[336px] grid-cols-3 items-center gap-1 rounded-full p-1.5 sm:max-w-[364px]">
+      <div className="ios-glass-capsule pointer-events-auto grid w-full max-w-[370px] grid-cols-4 items-center gap-1 rounded-full p-1.5 sm:max-w-[392px]">
         {NAV_ITEMS.map((item) => {
           const active = view === item.id
           return (
@@ -436,8 +470,10 @@ export function BottomNav() {
                       <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-live ring-2 ring-white/90" />
                     ) : null}
                   </span>
-                ) : (
+                ) : item.id === 'f1' ? (
                   <F1NavIcon active={active} />
+                ) : (
+                  <AuctionNavIcon active={active} />
                 )}
               </span>
 

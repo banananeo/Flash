@@ -360,6 +360,7 @@ export default defineConfig(() => {
           shortcuts: [
             { name: 'Live Scores', short_name: 'Scores', url: '/', description: 'Jump straight to live scores' },
             { name: 'Formula 1', short_name: 'F1', url: '/?view=f1', description: 'Championship standings & calendar' },
+            { name: 'IPL Auction', short_name: 'Auction', url: '/?view=auction', description: 'Live multiplayer IPL auction rooms' },
           ],
         },
         workbox: {
@@ -367,7 +368,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           navigateFallback: null,
-          globPatterns: ['**/*.{ico,png,svg,webmanifest}'],
+          globPatterns: ['**/*.{ico,svg,webmanifest}', 'pwa-*.png', 'apple-*.png'],
           runtimeCaching: [
             {
               urlPattern: ({ request, url }) =>
