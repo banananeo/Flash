@@ -35,7 +35,7 @@ const initialView = (() => {
   try {
     const p = new URLSearchParams(window.location.search)
     const v = p.get('view')
-    if (v === 'auction' || p.has('room')) return 'auction'
+    if (v === 'auction' || p.has('room') || p.has('xi')) return 'auction'
     if (v === 'f1') return 'f1'
     if (v === 'scores' || p.has('match') || p.has('sport')) return 'scores'
   } catch { /* ignore */ }

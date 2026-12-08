@@ -288,41 +288,6 @@ function PoolExplorerContent({ room }) {
   )
 }
 
-export function AuctionCompletedSummary() {
-  const room = useAuctionStore((s) => s.room)
-  const identity = useAuctionStore((s) => s.identity)
-  const leaveRoom = useAuctionStore((s) => s.leaveRoom)
-  const myFranchiseCode = room?.state?.managers?.[identity.managerId]?.franchise || 'MI'
-
-  return (
-    <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-brand-strong">
-            AUCTION COMPLETE · {room?.code}
-          </p>
-          <h1 className="mt-1 font-display text-[32px] font-bold leading-[1.15] text-ink lg:text-[44px]">
-            {room?.name || 'Matchday crew'} — Final Squads
-          </h1>
-          <p className="mt-1 text-[13.5px] font-medium text-muted">
-            {(room?.state?.sold || []).length} players sold · {(room?.state?.unsold || []).length} unsold
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={leaveRoom}
-          className="rounded-full bg-ink px-5 py-3 text-[13px] font-bold text-white transition-opacity hover:opacity-90"
-        >
-          Back to Auction Hub →
-        </button>
-      </div>
-
-      <SquadsContent room={room} myFranchiseCode={myFranchiseCode} />
-    </div>
-  )
-}
-
 export default function AuctionSquadsSheet() {
   const open = useAuctionStore((s) => s.squadsSheetOpen)
   const tab = useAuctionStore((s) => s.squadsSheetTab)

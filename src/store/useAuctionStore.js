@@ -38,6 +38,9 @@ function mapRpcError(err) {
   if (msg.includes('OVERSEAS_LIMIT')) return 'You have reached the maximum of 8 overseas players.'
   if (msg.includes('HOST_ONLY')) return 'Only the room host can perform this action.'
   if (msg.includes('LOT_EXPIRED')) return 'Time expired on this lot.'
+  if (msg.includes('XI_OVERSEAS_LIMIT')) return 'Playing XI can have at most 4 overseas players.'
+  if (msg.includes('INVALID_PLAYING_XI')) return 'Playing XI can have at most 11 players.'
+  if (msg.includes('PLAYER_NOT_IN_SQUAD')) return 'Only players in your squad can be added to your Playing XI.'
   return msg || 'Something went wrong. Please try again.'
 }
 
@@ -346,8 +349,16 @@ export const useAuctionStore = create((set, get) => {
         set({ error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.' })
         return false
       }
-      const cleanDisplay = String(displayName || get().displayName || '').trim() || 'Manager'
-      const cleanRoom = String(roomName || '').trim() || 'Matchday crew'
+      const cleanDisplay = String(displayName ?? get().displayName ?? '').trim()
+      const cleanRoom = String(roomName ?? '').trim()
+      if (!cleanDisplay) {
+        set({ error: 'Enter your display name before creating a room.' })
+        return false
+      }
+      if (!cleanRoom) {
+        set({ error: 'Enter a room name to host an auction.' })
+        return false
+      }
       saveDisplayName(cleanDisplay)
 
       set({
@@ -425,7 +436,11 @@ export const useAuctionStore = create((set, get) => {
         set({ error: 'Enter a valid 6-character room code (e.g. FLA7K2).' })
         return false
       }
-      const cleanDisplay = String(displayName || get().displayName || '').trim() || 'Manager'
+      const cleanDisplay = String(displayName ?? get().displayName ?? '').trim()
+      if (!cleanDisplay) {
+        set({ error: 'Enter your display name to join a room.' })
+        return false
+      }
       saveDisplayName(cleanDisplay)
 
       set({
@@ -668,6 +683,32 @@ export const useAuctionStore = create((set, get) => {
           p_secret: identity.managerSecret,
           p_action: action,
           p_payload: {},
+        })
+        if (error) throw error
+        applyRoomSnapshot(data.room, data.serverNowMs)
+        broadcastRoom(data.room, data.serverNowMs)
+        set({ busy: false })
+        return true
+      } catch (err) {
+        set({ busy: false, error: mapRpcError(err) })
+        return false
+      }
+    },
+
+    // Completed Summary: Save manager's Playing XI to the room
+    savePlayingXI: async ({ playerIds, captainId, viceCaptainId, impactPlayerId }) => {
+      const room = get().room
+      if (!supabase || !room?.code) return false
+      set({ busy: true, error: null })
+      try {
+        const { data, error } = await supabase.rpc('save_auction_playing_xi', {
+          p_code: room.code,
+          p_manager_id: identity.managerId,
+          p_secret: identity.managerSecret,
+          p_player_ids: Array.isArray(playerIds) ? playerIds.slice(0, 11) : [],
+          p_captain_id: captainId || null,
+          p_vice_captain_id: viceCaptainId || null,
+          p_impact_id: impactPlayerId || null,
         })
         if (error) throw error
         applyRoomSnapshot(data.room, data.serverNowMs)

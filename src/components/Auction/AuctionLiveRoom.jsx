@@ -56,6 +56,7 @@ export default function AuctionLiveRoom() {
   const clearError = useAuctionStore((s) => s.clearError)
 
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const [confirmEnd, setConfirmEnd] = useState(false)
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 120)
@@ -547,7 +548,7 @@ export default function AuctionLiveRoom() {
       {/* Host Controls Footer */}
       <footer className="flex flex-col gap-3 pt-1 lg:flex-row lg:items-center lg:justify-between">
         <p className="text-[10px] font-medium text-muted">
-          {isHost ? 'YOU’RE HOSTING' : 'LIVE ROOM'}  /  All bids are virtual. Your purse is reserved only when the hammer falls.
+          {isHost ? 'YOU’RE HOSTING' : 'LIVE ROOM'}  /  Ends automatically once all real managers fill their 25 slots.
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -576,6 +577,26 @@ export default function AuctionLiveRoom() {
                 className="rounded-full bg-white px-[18px] py-[12px] text-[13px] font-bold text-muted shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-colors hover:bg-sage hover:text-ink disabled:opacity-50"
               >
                 Skip lot
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (!confirmEnd) {
+                    setConfirmEnd(true)
+                    setTimeout(() => setConfirmEnd(false), 4500)
+                    return
+                  }
+                  setConfirmEnd(false)
+                  hostControl('end')
+                }}
+                className={`rounded-full px-[18px] py-[12px] text-[13px] font-bold transition-colors disabled:opacity-50 ${
+                  confirmEnd
+                    ? 'bg-live text-white hover:bg-live/90'
+                    : 'border border-hairline bg-white text-muted hover:border-live/30 hover:text-live'
+                }`}
+              >
+                {confirmEnd ? 'Confirm end →' : 'End auction'}
               </button>
             </>
           ) : null}

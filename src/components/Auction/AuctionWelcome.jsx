@@ -16,18 +16,59 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
     () => (initialRoomCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6),
   )
   const [roomName, setRoomName] = useState('')
+  const [fieldError, setFieldError] = useState('')
+
+  const trimmedDisplay = displayName.trim()
+  const trimmedRoomName = roomName.trim()
+  const canJoin = trimmedDisplay.length > 0 && roomCode.length === 6
+  const canCreate = trimmedDisplay.length > 0 && trimmedRoomName.length > 0
 
   const handleJoin = (e) => {
     e.preventDefault()
     clearError()
-    joinRoom({ code: roomCode, displayName: displayName || 'Aarav' })
+    setFieldError('')
+    if (!trimmedDisplay) {
+      setFieldError('Enter your display name to join a room.')
+      document.getElementById('auction-display-name')?.focus()
+      return
+    }
+    if (roomCode.length !== 6) {
+      setFieldError('Enter a valid 6-character room code to join.')
+      document.getElementById('auction-room-code')?.focus()
+      return
+    }
+    joinRoom({ code: roomCode, displayName: trimmedDisplay })
   }
 
   const handleCreate = (e) => {
     e.preventDefault()
     clearError()
-    createRoom({ roomName: roomName || 'Matchday crew', displayName: displayName || 'Aarav' })
+    setFieldError('')
+    if (!trimmedDisplay) {
+      setFieldError('Enter your display name before creating a room.')
+      document.getElementById('auction-display-name')?.focus()
+      return
+    }
+    if (!trimmedRoomName) {
+      setFieldError('Enter a room name to host an auction.')
+      document.getElementById('auction-room-name')?.focus()
+      return
+    }
+    createRoom({ roomName: trimmedRoomName, displayName: trimmedDisplay })
   }
+
+  const handleRejoin = () => {
+    clearError()
+    setFieldError('')
+    if (!trimmedDisplay) {
+      setFieldError('Enter your display name to rejoin the room.')
+      document.getElementById('auction-display-name')?.focus()
+      return
+    }
+    joinRoom({ code: savedRoomCode, displayName: trimmedDisplay, silentSplash: true })
+  }
+
+  const activeError = fieldError || error
 
   return (
     <div className="mx-auto w-full max-w-[1312px]">
@@ -35,12 +76,15 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
         IPL AUCTION
       </p>
 
-      {error ? (
+      {activeError ? (
         <div className="mt-4 flex items-center justify-between gap-3 rounded-[14px] border border-live/25 bg-rose-50 px-4 py-3 text-[12.5px] font-semibold text-live">
-          <span>{error}</span>
+          <span>{activeError}</span>
           <button
             type="button"
-            onClick={clearError}
+            onClick={() => {
+              setFieldError('')
+              clearError()
+            }}
             className="shrink-0 text-[11px] font-bold uppercase tracking-[0.06em] underline"
           >
             Dismiss
@@ -59,7 +103,7 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
           <button
             type="button"
             disabled={busy}
-            onClick={() => joinRoom({ code: savedRoomCode, displayName: displayName || 'Aarav', silentSplash: true })}
+            onClick={handleRejoin}
             className="rounded-full bg-ink px-4 py-1.5 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             Rejoin room →
@@ -80,15 +124,19 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
               htmlFor="auction-display-name"
               className="text-[11px] font-bold uppercase tracking-[0.04em] text-muted"
             >
-              YOUR DISPLAY NAME
+              YOUR DISPLAY NAME <span className="text-live">*</span>
             </label>
             <input
               id="auction-display-name"
               name="displayName"
               type="text"
+              required
               maxLength={28}
               value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
+              onChange={(e) => {
+                setFieldError('')
+                setDisplayName(e.target.value)
+              }}
               placeholder="Aarav"
               className="w-full rounded-[12px] border border-hairline bg-paper px-4 py-[13px] text-[14px] font-medium text-ink transition-colors placeholder:text-muted/60 focus:border-brand-strong focus:bg-white focus:outline-none"
             />
@@ -118,7 +166,6 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
             className="flex flex-col gap-4 rounded-[24px] border border-hairline bg-white p-6"
           >
             <div className="flex items-center gap-3 font-display font-bold">
-              <span className="text-[12px] text-muted">01</span>
               <h2 className="text-[22px] leading-[1.3] text-ink lg:text-[26px]">
                 Join an auction
               </h2>
@@ -133,25 +180,28 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
                 htmlFor="auction-room-code"
                 className="text-[11px] font-bold uppercase tracking-[0.04em] text-muted"
               >
-                6-CHARACTER ROOM CODE
+                6-CHARACTER ROOM CODE <span className="text-live">*</span>
               </label>
               <input
                 id="auction-room-code"
                 name="roomCode"
                 type="text"
+                required
+                minLength={6}
                 maxLength={6}
                 value={roomCode}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setFieldError('')
                   setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
-                }
-                placeholder="FLA7K2"
+                }}
+                placeholder="XXXXXX"
                 className="w-full rounded-[12px] border border-hairline bg-paper px-4 py-[13px] font-display text-[14px] font-medium uppercase tracking-[0.08em] text-ink transition-colors placeholder:text-muted/60 focus:border-brand-strong focus:bg-white focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
-              disabled={busy || roomCode.length < 6}
+              disabled={busy || !canJoin}
               className="flex w-full items-center justify-center rounded-full bg-ink px-5 py-[14px] text-[13px] font-bold text-white transition-all hover:bg-ink/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {busy ? 'Connecting…' : 'Join the room  →'}
@@ -164,7 +214,7 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
             className="flex flex-col gap-4 rounded-[24px] border border-sage-leader bg-sage-leader p-6"
           >
             <div className="flex items-center gap-3 font-display font-bold">
-              <span className="text-[12px] text-brand-strong">02</span>
+
               <h2 className="text-[22px] leading-[1.3] text-ink lg:text-[26px]">
                 Host an auction
               </h2>
@@ -179,16 +229,20 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
                 htmlFor="auction-room-name"
                 className="text-[11px] font-bold uppercase tracking-[0.04em] text-muted"
               >
-                ROOM NAME
+                ROOM NAME <span className="text-live">*</span>
               </label>
               <input
                 id="auction-room-name"
                 name="roomName"
                 type="text"
+                required
                 maxLength={40}
                 value={roomName}
-                onChange={(e) => setRoomName(e.target.value)}
-                placeholder="Matchday crew"
+                onChange={(e) => {
+                  setFieldError('')
+                  setRoomName(e.target.value)
+                }}
+
                 className="w-full rounded-[12px] border border-hairline bg-paper px-4 py-[13px] text-[14px] font-medium text-ink transition-colors placeholder:text-muted/60 focus:border-brand-strong focus:bg-white focus:outline-none"
               />
             </div>
@@ -199,8 +253,8 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
 
             <button
               type="submit"
-              disabled={busy}
-              className="flex w-full items-center justify-center rounded-full bg-white px-5 py-[14px] text-[13px] font-bold text-ink transition-all hover:bg-white/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={busy || !canCreate}
+              className="flex w-full items-center justify-center rounded-full bg-white px-5 py-[14px] text-[13px] font-bold text-ink transition-all hover:bg-white/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {busy ? 'Creating room…' : 'Create a room  →'}
             </button>
