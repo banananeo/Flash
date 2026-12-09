@@ -11,6 +11,7 @@ import {
   formatPriceLakh,
   formatPurseLakh,
   getRetainedPlayersByName,
+  getSeatRtmRemaining,
   normalizePlayerName,
 } from '../../lib/auctionEngine'
 import { useAuctionStore } from '../../store/useAuctionStore'
@@ -75,7 +76,7 @@ function SquadsContent({ room, myFranchiseCode }) {
             {formatPurseLakh(seat.purseLakh)}
           </p>
           <p className="text-[10px] font-bold uppercase text-muted">
-            {squad.length}/{AUCTION_RULES.MAX_SQUAD} · OS {seat.overseasCount || 0}/8
+            {squad.length}/{AUCTION_RULES.MAX_SQUAD} · OS {seat.overseasCount || 0}/8 · {getSeatRtmRemaining(seat)} RTM left
           </p>
         </div>
       </div>
@@ -94,6 +95,11 @@ function SquadsContent({ room, myFranchiseCode }) {
                   {p.retained ? (
                     <span className="rounded bg-sage-leader px-1.5 py-0.5 text-[9px] font-bold uppercase text-brand-strong">
                       Retained
+                    </span>
+                  ) : null}
+                  {p.viaRtm ? (
+                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">
+                      RTM
                     </span>
                   ) : null}
                   {p.overseas ? (
@@ -146,17 +152,36 @@ function PoolExplorerContent({ room }) {
 
   const currentPlayerId = room?.state?.currentLot?.playerId || ''
 
+  const categoryCounts = useMemo(() => {
+    let legends = 0
+    let superstars = 0
+    let capped = 0
+    for (const p of IPL_2027_AUCTION_PLAYERS) {
+      if (p.category === 'Legend') legends += 1
+      else if (p.category === 'Superstar') superstars += 1
+      else capped += 1
+    }
+    return { legends, superstars, capped }
+  }, [])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return IPL_2027_AUCTION_PLAYERS.filter((p) => {
-      if (setFilter === 'CAPPED' && p.category !== 'Capped') return false
-      if (setFilter === 'UNCAPPED' && p.category === 'Capped') return false
-      if (setFilter !== 'ALL' && setFilter !== 'CAPPED' && setFilter !== 'UNCAPPED' && p.setCode !== setFilter) {
+      if (setFilter === 'CAT_LEGEND' && p.category !== 'Legend') return false
+      if (setFilter === 'CAT_SUPERSTAR' && p.category !== 'Superstar') return false
+      if (setFilter === 'CAT_CAPPED' && p.category !== 'Capped') return false
+      if (
+        setFilter !== 'ALL' &&
+        setFilter !== 'CAT_LEGEND' &&
+        setFilter !== 'CAT_SUPERSTAR' &&
+        setFilter !== 'CAT_CAPPED' &&
+        p.setCode !== setFilter
+      ) {
         return false
       }
       if (roleFilter !== 'ALL' && p.roleCode !== roleFilter) return false
       if (q) {
-        const hay = `${p.name} ${p.country} ${p.setCode} ${p.team2026 || ''} ${p.stateAssociation || ''}`.toLowerCase()
+        const hay = `${p.name} ${p.country} ${p.setCode} ${p.category} ${p.team2026 || ''} ${p.stateAssociation || ''}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
@@ -173,10 +198,10 @@ function PoolExplorerContent({ room }) {
             id="auction-pool-search"
             name="poolSearch"
             type="text"
-            aria-label="Search 282-player auction pool"
+            aria-label={`Search ${IPL_2027_AUCTION_PLAYERS.length}-player All-Star auction pool`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search 282 players, country, 2026 team…"
+            placeholder={`Search ${IPL_2027_AUCTION_PLAYERS.length} legends, superstars & capped players…`}
             className="w-full rounded-[12px] border border-hairline bg-paper py-2 pl-8 pr-3 text-[12.5px] font-medium text-ink placeholder:text-muted/65 focus:border-brand-strong focus:bg-white focus:outline-none"
           />
         </div>
@@ -189,9 +214,12 @@ function PoolExplorerContent({ room }) {
           onChange={(e) => setSetFilter(e.target.value)}
           className="rounded-[12px] border border-hairline bg-paper px-3 py-2 text-[12px] font-semibold text-ink focus:border-brand-strong focus:outline-none"
         >
-          <option value="ALL">All 39 sets (282)</option>
-          <option value="CAPPED">Capped only (76)</option>
-          <option value="UNCAPPED">Uncapped / Assoc (206)</option>
+          <option value="ALL">
+            All {IPL_2027_SETS.length} sets ({IPL_2027_AUCTION_PLAYERS.length})
+          </option>
+          <option value="CAT_LEGEND">IPL Legends ({categoryCounts.legends})</option>
+          <option value="CAT_SUPERSTAR">Marquee Superstars ({categoryCounts.superstars})</option>
+          <option value="CAT_CAPPED">IPL 2025 Capped ({categoryCounts.capped})</option>
           {IPL_2027_SETS.map((s) => (
             <option key={s.setCode} value={s.setCode}>
               Set {s.setNo} · {s.setCode} ({s.setName})
@@ -216,7 +244,7 @@ function PoolExplorerContent({ room }) {
       </div>
 
       <p className="text-[11px] font-semibold text-muted">
-        Showing {filtered.length} of {IPL_2027_AUCTION_PLAYERS.length} official TATA IPL 2027 players
+        Showing {filtered.length} of {IPL_2027_AUCTION_PLAYERS.length} All-Star IPL auction players
       </p>
 
       <div className="divide-y divide-hairline rounded-[18px] border border-hairline bg-white">
@@ -240,9 +268,12 @@ function PoolExplorerContent({ room }) {
                 </div>
                 <p className="mt-0.5 truncate text-[11px] font-medium text-muted">
                   {p.country}
-                  {p.stateAssociation ? ` (${p.stateAssociation})` : ''} · {p.roleCode} · Age {p.age}
+                  {p.stateAssociation ? ` (${p.stateAssociation})` : ''} · {p.roleCode}
+                  {p.age != null ? ` · Age ${p.age}` : ''}
                   {p.iplMatches != null ? ` · IPL ${p.iplMatches}` : ''}
-                  {p.team2026 ? ` · 2026: ${p.team2026}` : ''}
+                  {p.iplRuns ? ` · ${Number(p.iplRuns).toLocaleString('en-IN')} runs` : ''}
+                  {p.iplWickets ? ` · ${p.iplWickets} wkts` : ''}
+                  {p.team2026 ? ` · Prev: ${p.team2026}` : ''}
                 </p>
               </div>
 
@@ -321,7 +352,7 @@ export default function AuctionSquadsSheet() {
           className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Auction squads and 282-player pool"
+          aria-label={`Auction squads and ${IPL_2027_AUCTION_PLAYERS.length}-player capped pool`}
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -360,7 +391,7 @@ export default function AuctionSquadsSheet() {
                     tab === 'pool' ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'
                   }`}
                 >
-                  282-Player Pool
+                  {IPL_2027_AUCTION_PLAYERS.length}-Player Pool
                 </button>
               </div>
 

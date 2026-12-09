@@ -41,7 +41,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'MI',
     name: 'Mumbai Indians',
-    tagline: 'Your badge. Your next chapter. Your call.',
     color: '#1D4ED8',
     logo: miLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.MI,
@@ -49,7 +48,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'CSK',
     name: 'Chennai Super Kings',
-    tagline: 'Yellow jersey. Ice-cold chases. Your call.',
     color: '#CA8A04',
     logo: cskLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.CSK,
@@ -57,7 +55,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'RCB',
     name: 'Royal Challengers Bengaluru',
-    tagline: 'Bold cricket. Chinnaswamy roar. Your call.',
     color: '#E11D48',
     logo: rcbLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.RCB,
@@ -65,7 +62,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'KKR',
     name: 'Kolkata Knight Riders',
-    tagline: 'Eden nights. Fearless intent. Your call.',
     color: '#6D28D9',
     logo: kkrLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.KKR,
@@ -73,7 +69,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'SRH',
     name: 'Sunrisers Hyderabad',
-    tagline: 'Relentless fire. Orange army. Your call.',
     color: '#EA580C',
     logo: srhLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.SRH,
@@ -81,7 +76,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'DC',
     name: 'Delhi Capitals',
-    tagline: 'New energy. Kotla grit. Your call.',
     color: '#2563EB',
     logo: dcLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.DC,
@@ -89,7 +83,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'GT',
     name: 'Gujarat Titans',
-    tagline: 'Built for big nights. Ahmedabad pride. Your call.',
     color: '#0F172A',
     logo: gtLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.GT,
@@ -97,7 +90,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'LSG',
     name: 'Lucknow Super Giants',
-    tagline: 'Ekana ambition. Power hitters. Your call.',
     color: '#0284C7',
     logo: lsgLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.LSG,
@@ -105,7 +97,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'PBKS',
     name: 'Punjab Kings',
-    tagline: 'Fresh firepower. Fearless table. Your call.',
     color: '#DC2626',
     logo: pbksLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.PBKS,
@@ -113,7 +104,6 @@ export const IPL_AUCTION_FRANCHISES = [
   {
     code: 'RR',
     name: 'Rajasthan Royals',
-    tagline: 'Royal flair. Fearless youth. Your call.',
     color: '#DB2777',
     logo: rrLogo,
     retentions: IPL_2026_SQUADS_BY_TEAM.RR,

@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { AUCTION_RULES, getFranchise, IPL_AUCTION_FRANCHISES } from '../../data/iplAuctionData'
-import { formatPriceLakh, formatPurseLakh } from '../../lib/auctionEngine'
+import { formatPriceLakh, formatPurseLakh, getSeatRtmRemaining } from '../../lib/auctionEngine'
 import {
   autoPickBalancedXI,
   buildPlayingXiShareUrl,
@@ -21,6 +21,7 @@ import {
   renderPlayingXiPosterBlob,
 } from '../../lib/playingXiShare'
 import { useAuctionStore } from '../../store/useAuctionStore'
+import MobileActionDock from './MobileActionDock'
 import PlayerPortrait from './PlayerPortrait'
 
 const ROLE_FILTERS = [
@@ -365,6 +366,7 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
 
   const [toast, setToast] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [mobilePanel, setMobilePanel] = useState('lineup') // 'lineup' | 'squad' on < lg
 
   const squadById = useMemo(() => new Map(squad.map((p) => [p.id, p])), [squad])
   const selectedPlayers = useMemo(
@@ -511,9 +513,35 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
         </div>
       ) : null}
 
+      {/* Mobile panel switcher so Save & Share Playing XI sits at top without scrolling past full squad */}
+      <div className="grid grid-cols-2 gap-1 rounded-full border border-hairline bg-white p-1 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setMobilePanel('lineup')}
+          className={`rounded-full py-2 text-[12px] font-bold transition-colors ${
+            mobilePanel === 'lineup' ? 'bg-ink text-white' : 'text-muted hover:text-ink'
+          }`}
+        >
+          Lineup & Share ({selectedPlayers.length}/11)
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePanel('squad')}
+          className={`rounded-full py-2 text-[12px] font-bold transition-colors ${
+            mobilePanel === 'squad' ? 'bg-ink text-white' : 'text-muted hover:text-ink'
+          }`}
+        >
+          Pick Squad ({squad.length})
+        </button>
+      </div>
+
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         {/* Left: Your Final Squad Picker */}
-        <div className="flex flex-1 flex-col rounded-[24px] border border-hairline bg-white p-4 lg:p-6">
+        <div
+          className={`${
+            mobilePanel === 'squad' ? 'flex pb-24 lg:pb-6' : 'hidden lg:flex'
+          } flex-1 flex-col rounded-[24px] border border-hairline bg-white p-4 lg:p-6`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.05em] text-brand-strong">
@@ -681,7 +709,11 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
         </div>
 
         {/* Right: Sticky Live Playing XI Card + Share Controls */}
-        <aside className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-[84px] lg:w-[440px]">
+        <aside
+          className={`${
+            mobilePanel === 'lineup' ? 'flex' : 'hidden lg:flex'
+          } w-full shrink-0 flex-col gap-4 lg:sticky lg:top-[84px] lg:w-[440px]`}
+        >
           <PlayingXILineupCard
             franchise={franchise}
             managerName={seat?.displayName || 'Manager'}
@@ -769,6 +801,29 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
           </div>
         </aside>
       </div>
+
+      {mobilePanel === 'squad' ? (
+        <MobileActionDock tone="mint">
+          <div className="min-w-0">
+            <p className="font-display text-[17px] font-bold leading-[1.15] tabular-nums text-ink">
+              {selectedPlayers.length} / {PLAYING_XI_RULES.SIZE} in XI
+            </p>
+            <p className="text-[11px] font-semibold text-brand-strong">
+              Overseas {overseasInXI}/{PLAYING_XI_RULES.MAX_OVERSEAS}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setMobilePanel('lineup')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            className="shrink-0 rounded-full bg-ink px-4 py-2.5 text-[12.5px] font-bold text-white transition-all active:scale-[0.98]"
+          >
+            View & Share XI →
+          </button>
+        </MobileActionDock>
+      ) : null}
     </div>
   )
 }
@@ -878,8 +933,8 @@ function AuctionOverviewTab({ room, myFranchiseCode, onInspectTeam }) {
                     </div>
                     <p className="truncate text-[11px] font-medium text-muted">
                       {s?.displayName || 'Unclaimed'}
-                      {isMine ? ' · You' : ''} · {squadLen}/{AUCTION_RULES.MAX_SQUAD} players · OS{' '}
-                      {s?.overseasCount || 0}/8
+                      {isMine ? ' · You' : ''} · {squadLen}/{AUCTION_RULES.MAX_SQUAD} · OS{' '}
+                      {s?.overseasCount || 0}/8 · {getSeatRtmRemaining(s)} RTM left
                     </p>
                   </div>
                 </div>
@@ -1020,6 +1075,11 @@ function AllSquadsAndXIsTab({ room, myFranchiseCode, selectedTeam, setSelectedTe
                       Retained
                     </span>
                   ) : null}
+                  {p.viaRtm ? (
+                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">
+                      RTM
+                    </span>
+                  ) : null}
                   {p.overseas ? (
                     <span className="rounded bg-sage px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted">
                       OS
@@ -1155,7 +1215,9 @@ export default function AuctionCompletedSummary() {
   const room = useAuctionStore((s) => s.room)
   const identity = useAuctionStore((s) => s.identity)
   const leaveRoom = useAuctionStore((s) => s.leaveRoom)
+  const finishAndDeleteRoom = useAuctionStore((s) => s.finishAndDeleteRoom)
 
+  const isHost = room?.state?.hostManagerId === identity.managerId
   const myFranchiseCode = room?.state?.managers?.[identity.managerId]?.franchise || null
   const myFranchise = myFranchiseCode ? getFranchise(myFranchiseCode) : null
   const mySeat = myFranchiseCode ? room?.state?.seats?.[myFranchiseCode] : null
@@ -1200,10 +1262,10 @@ export default function AuctionCompletedSummary() {
 
         <button
           type="button"
-          onClick={leaveRoom}
+          onClick={isHost ? finishAndDeleteRoom : leaveRoom}
           className="rounded-full bg-ink px-5 py-3 text-[13px] font-bold text-white transition-opacity hover:opacity-90"
         >
-          Back to Auction Hub →
+          {isHost ? 'Finish & Close Room →' : 'Back to Auction Hub →'}
         </button>
       </div>
 

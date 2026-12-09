@@ -9,8 +9,8 @@ export default function AuctionJoiningSplash() {
   const roomName = (joiningMeta?.roomName || room?.name || 'MATCHDAY CREW').toUpperCase()
   const code = joiningMeta?.code || room?.code || '••••••'
   const progress = joiningMeta?.progress || 72
-  const statusLeft = joiningMeta?.statusLeft || 'Room verified'
-  const statusRight = joiningMeta?.statusRight || 'Syncing teams…'
+  const statusLeft = joiningMeta?.statusLeft || 'Room ready'
+  const statusRight = joiningMeta?.statusRight || 'Loading teams…'
   const existingCount = joiningMeta?.existingCount ?? 0
 
   return (
@@ -37,12 +37,8 @@ export default function AuctionJoiningSplash() {
         </motion.div>
 
         <h1 className="font-display text-[32px] font-bold leading-[1.15] tracking-[-0.02em] text-ink lg:text-[48px]">
-          Your seat is waiting.
+          Joining room…
         </h1>
-
-        <p className="text-[14px] font-medium text-muted">
-          Getting the room ready for your next big call.
-        </p>
 
         <div className="flex w-full max-w-[338px] flex-col gap-3 px-2 lg:max-w-[480px] lg:px-0">
           <div className="h-[4px] w-full overflow-hidden rounded-full bg-hairline">
@@ -60,11 +56,11 @@ export default function AuctionJoiningSplash() {
           </div>
         </div>
 
-        <p className="text-[12px] font-medium text-muted">
-          {existingCount > 0
-            ? `${existingCount} ${existingCount === 1 ? 'manager is' : 'managers are'} already in the room.`
-            : 'Setting up your franchise table.'}
-        </p>
+        {existingCount > 0 ? (
+          <p className="text-[12px] font-medium text-muted">
+            {existingCount} in room
+          </p>
+        ) : null}
       </div>
     </div>
   )

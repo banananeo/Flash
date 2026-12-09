@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { AUCTION_RULES, getFranchise } from '../../data/iplAuctionData'
-import { formatPriceLakh, formatPurseLakh } from '../../lib/auctionEngine'
+import { formatPriceLakh, formatPurseLakh, getRtmAllowance } from '../../lib/auctionEngine'
 import { useAuctionStore } from '../../store/useAuctionStore'
+import MobileActionDock from './MobileActionDock'
 import PlayerPortrait from './PlayerPortrait'
 
 const ROLE_FILTERS = [
@@ -56,6 +57,7 @@ export default function AuctionRetainPlayers() {
   const totalFeeLakh = selectedPlayers.reduce((sum, p) => sum + p.feeLakh, 0)
   const remainingPurseLakh = Math.max(0, AUCTION_RULES.STARTING_PURSE_LAKH - totalFeeLakh)
   const overseasCount = selectedPlayers.filter((p) => p.overseas).length
+  const rtmCardsEarned = getRtmAllowance(selectedPlayers.length)
   const maxReached = selectedIds.length >= AUCTION_RULES.MAX_RETENTIONS
 
   const togglePlayer = (player) => {
@@ -89,10 +91,10 @@ export default function AuctionRetainPlayers() {
       {/* Heading */}
       <div className="flex flex-col gap-2">
         <h1 className="font-display text-[32px] font-bold leading-[1.18] tracking-[-0.02em] text-ink lg:text-[44px]">
-          Keep your core.
+          Retain players
         </h1>
         <p className="text-[14px] font-medium text-muted">
-          {franchise.name} · Choose up to {AUCTION_RULES.MAX_RETENTIONS} players from the IPL 2026 squad. Retention fees come out of your purse.
+          {franchise.name} · Pick up to {AUCTION_RULES.MAX_RETENTIONS} players (optional).
         </p>
       </div>
 
@@ -110,7 +112,7 @@ export default function AuctionRetainPlayers() {
       ) : null}
 
       {/* Full 2026 Squad + Sticky Purse Budget Card */}
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <div className="flex flex-col gap-6 pb-24 lg:flex-row lg:items-start lg:pb-0">
         <div className="flex flex-1 flex-col rounded-[24px] border border-hairline bg-white p-4 lg:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-[11px]">
             <span className="font-bold uppercase tracking-[0.04em] text-brand-strong">
@@ -149,7 +151,7 @@ export default function AuctionRetainPlayers() {
                 aria-label={`Search ${franchise.name} 2026 squad`}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={`Search ${franchise.code} 2026 squad…`}
+                placeholder="Search players…"
                 className="w-full rounded-[12px] border border-hairline bg-paper py-2 pl-8 pr-3 text-[12.5px] font-medium text-ink placeholder:text-muted/65 focus:border-brand-strong focus:bg-white focus:outline-none"
               />
             </div>
@@ -235,23 +237,19 @@ export default function AuctionRetainPlayers() {
             </div>
           ) : (
             <p className="border-t border-hairline py-8 text-center text-[12.5px] font-medium text-muted">
-              No players match your search or role filter.
+              No players found.
             </p>
           )}
         </div>
 
-        {/* Mint Retention Budget Ledger */}
-        <aside className="flex w-full shrink-0 flex-col gap-4 rounded-[24px] border border-hairline bg-sage-leader p-6 lg:sticky lg:top-[84px] lg:w-[344px]">
+        {/* Mint Retention Budget Ledger (Desktop Sidebar) */}
+        <aside className="hidden w-full shrink-0 flex-col gap-4 rounded-[24px] border border-hairline bg-sage-leader p-6 lg:sticky lg:top-[84px] lg:flex lg:w-[344px]">
           <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-brand-strong">
-            THE PURSE, AFTER YOUR PICKS
+            PURSE LEFT
           </p>
 
           <p className="font-display text-[44px] font-bold leading-[1.1] tabular-nums text-ink lg:text-[56px]">
             {formatPurseLakh(remainingPurseLakh)}
-          </p>
-
-          <p className="text-[13px] font-medium text-brand-strong">
-            Available for the auction
           </p>
 
           <div className="h-px w-full bg-hairline" />
@@ -287,6 +285,13 @@ export default function AuctionRetainPlayers() {
                 {overseasCount} / {AUCTION_RULES.MAX_OVERSEAS}
               </span>
             </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-brand-strong">RTM cards earned</span>
+              <span className="font-display text-[14px] font-bold tabular-nums text-ink">
+                {rtmCardsEarned} {rtmCardsEarned === 1 ? 'card' : 'cards'}
+              </span>
+            </div>
           </div>
 
           <button
@@ -296,29 +301,48 @@ export default function AuctionRetainPlayers() {
             className="flex w-full items-center justify-center rounded-full bg-ink px-5 py-[15px] text-[13px] font-bold text-white transition-all hover:bg-ink/90 active:scale-[0.99] disabled:opacity-50"
           >
             {busy
-              ? 'Saving retentions…'
+              ? 'Saving…'
               : selectedPlayers.length > 0
-                ? `Confirm ${selectedPlayers.length} ${
-                    selectedPlayers.length === 1 ? 'retention' : 'retentions'
-                  }  →`
-                : 'Continue with 0 retentions  →'}
+                ? `Confirm ${selectedPlayers.length} retained  →`
+                : 'Skip retentions  →'}
           </button>
 
-          <div className="text-[11px] font-medium leading-[1.45] text-brand-strong">
-            {selectedPlayers.length > 0 ? (
-              <p>{selectedPlayers.map((p) => p.shortName).join(' · ')}</p>
-            ) : (
-              <p>Entering the table with a full ₹120 Cr purse.</p>
-            )}
-            <p className="mt-0.5">Your retained core counts toward the squad limit.</p>
-          </div>
+          {selectedPlayers.length > 0 ? (
+            <p className="text-[11px] font-medium leading-[1.45] text-brand-strong">
+              {selectedPlayers.map((p) => p.shortName).join(' · ')}
+            </p>
+          ) : null}
         </aside>
       </div>
 
-      <p className="text-[11px] font-medium text-muted lg:hidden">
-        ROOM RULES  /  ₹120 Cr purse · Max {AUCTION_RULES.MAX_RETENTIONS} retentions · Squad{' '}
-        {AUCTION_RULES.MIN_SQUAD}–{AUCTION_RULES.MAX_SQUAD} · Max {AUCTION_RULES.MAX_OVERSEAS} overseas
+      <p className="pb-2 text-[11px] font-medium text-muted lg:hidden">
+        ₹120 Cr · Max {AUCTION_RULES.MAX_RETENTIONS} retained · {AUCTION_RULES.MIN_SQUAD}–
+        {AUCTION_RULES.MAX_SQUAD} squad · Max {AUCTION_RULES.MAX_OVERSEAS} overseas
       </p>
+
+      {/* Mobile Sticky Mint Action Bar — Confirm retentions without scrolling past 25 players */}
+      <MobileActionDock tone="mint">
+        <div className="min-w-0">
+          <p className="whitespace-nowrap font-display text-[19px] font-bold leading-[1.15] tabular-nums text-ink">
+            {formatPurseLakh(remainingPurseLakh)}
+          </p>
+          <p className="truncate text-[11px] font-semibold text-brand-strong">
+            {selectedPlayers.length}/{AUCTION_RULES.MAX_RETENTIONS} kept · {rtmCardsEarned} RTM · OS {overseasCount}/{AUCTION_RULES.MAX_OVERSEAS}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => confirmRetentions(selectedPlayers)}
+          className="shrink-0 rounded-full bg-ink px-4 py-2.5 text-[12.5px] font-bold text-white transition-all active:scale-[0.98] disabled:opacity-50"
+        >
+          {busy
+            ? 'Saving…'
+            : selectedPlayers.length > 0
+              ? `Confirm (${selectedPlayers.length}) →`
+              : 'Skip →'}
+        </button>
+      </MobileActionDock>
     </div>
   )
 }

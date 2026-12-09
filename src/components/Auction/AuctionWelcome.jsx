@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuctionStore } from '../../store/useAuctionStore'
 import { IPL_2027_AUCTION_PLAYERS } from '../../data/ipl2027AuctionPlayers'
 
@@ -6,17 +6,27 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
   const displayName = useAuctionStore((s) => s.displayName)
   const setDisplayName = useAuctionStore((s) => s.setDisplayName)
   const savedRoomCode = useAuctionStore((s) => s.savedRoomCode)
+  const savedRoomVerified = useAuctionStore((s) => s.savedRoomVerified)
+  const verifySavedRoom = useAuctionStore((s) => s.verifySavedRoom)
+  const clearSavedRoom = useAuctionStore((s) => s.clearSavedRoom)
   const createRoom = useAuctionStore((s) => s.createRoom)
   const joinRoom = useAuctionStore((s) => s.joinRoom)
   const busy = useAuctionStore((s) => s.busy)
   const error = useAuctionStore((s) => s.error)
   const clearError = useAuctionStore((s) => s.clearError)
 
+  useEffect(() => {
+    if (savedRoomCode) {
+      verifySavedRoom()
+    }
+  }, [savedRoomCode, verifySavedRoom])
+
   const [roomCode, setRoomCode] = useState(
     () => (initialRoomCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6),
   )
   const [roomName, setRoomName] = useState('')
   const [fieldError, setFieldError] = useState('')
+  const [mobileMode, setMobileMode] = useState(() => (initialRoomCode ? 'join' : 'host'))
 
   const trimmedDisplay = displayName.trim()
   const trimmedRoomName = roomName.trim()
@@ -28,12 +38,12 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
     clearError()
     setFieldError('')
     if (!trimmedDisplay) {
-      setFieldError('Enter your display name to join a room.')
+      setFieldError('Enter your name.')
       document.getElementById('auction-display-name')?.focus()
       return
     }
     if (roomCode.length !== 6) {
-      setFieldError('Enter a valid 6-character room code to join.')
+      setFieldError('Enter a 6-character room code.')
       document.getElementById('auction-room-code')?.focus()
       return
     }
@@ -45,12 +55,12 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
     clearError()
     setFieldError('')
     if (!trimmedDisplay) {
-      setFieldError('Enter your display name before creating a room.')
+      setFieldError('Enter your name.')
       document.getElementById('auction-display-name')?.focus()
       return
     }
     if (!trimmedRoomName) {
-      setFieldError('Enter a room name to host an auction.')
+      setFieldError('Enter a room name.')
       document.getElementById('auction-room-name')?.focus()
       return
     }
@@ -61,7 +71,7 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
     clearError()
     setFieldError('')
     if (!trimmedDisplay) {
-      setFieldError('Enter your display name to rejoin the room.')
+      setFieldError('Enter your name.')
       document.getElementById('auction-display-name')?.focus()
       return
     }
@@ -72,12 +82,8 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
 
   return (
     <div className="mx-auto w-full max-w-[1312px]">
-      <p className="font-sans text-[11px] font-bold uppercase tracking-[0.08em] text-brand-strong">
-        IPL AUCTION
-      </p>
-
       {activeError ? (
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-[14px] border border-live/25 bg-rose-50 px-4 py-3 text-[12.5px] font-semibold text-live">
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-[14px] border border-live/25 bg-rose-50 px-4 py-3 text-[12.5px] font-semibold text-live">
           <span>{activeError}</span>
           <button
             type="button"
@@ -92,31 +98,41 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
         </div>
       ) : null}
 
-      {savedRoomCode ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-brand-strong/20 bg-sage-tint px-4 py-3">
+      {savedRoomCode && savedRoomVerified ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-brand-strong/20 bg-sage-tint px-4 py-3">
           <p className="text-[12.5px] font-semibold text-ink">
-            Active room saved:{' '}
+            Active room:{' '}
             <span className="font-display font-bold tracking-[0.06em] text-brand-strong">
               {savedRoomCode}
             </span>
           </p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleRejoin}
-            className="rounded-full bg-ink px-4 py-1.5 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            Rejoin room →
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={clearSavedRoom}
+              className="rounded-full border border-hairline bg-white px-3 py-1.5 text-[11.5px] font-bold text-muted transition-colors hover:text-ink disabled:opacity-50"
+            >
+              Dismiss
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRejoin}
+              className="rounded-full bg-ink px-4 py-1.5 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              Rejoin →
+            </button>
+          </div>
         </div>
       ) : null}
 
-      <div className="mt-6 flex flex-col gap-6 lg:mt-8 lg:grid lg:grid-cols-[minmax(0,600px)_minmax(0,1fr)] lg:items-start lg:gap-16">
+      <div className="mt-2 flex flex-col gap-5 lg:mt-4 lg:grid lg:grid-cols-[minmax(0,600px)_minmax(0,1fr)] lg:items-start lg:gap-16">
         {/* Left Column — Hero Intro + Display Name + Essentials */}
-        <div className="flex flex-col gap-6">
-          <h1 className="font-display text-[38px] font-bold leading-[1.08] tracking-[-0.04em] text-ink sm:text-[52px] lg:text-[68px]">
-            <span className="block">Your call.</span>
-            <span className="block">Your playing XI.</span>
+        <div className="flex flex-col gap-4 lg:gap-6">
+          <h1 className="font-display text-[32px] font-bold leading-[1.08] tracking-[-0.04em] text-ink sm:text-[48px] lg:text-[68px]">
+            <span className="block">IPL Mega</span>
+            <span className="block">Auction</span>
           </h1>
 
           <div className="flex flex-col gap-[7px]">
@@ -124,7 +140,7 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
               htmlFor="auction-display-name"
               className="text-[11px] font-bold uppercase tracking-[0.04em] text-muted"
             >
-              YOUR DISPLAY NAME <span className="text-live">*</span>
+              YOUR NAME <span className="text-live">*</span>
             </label>
             <input
               id="auction-display-name"
@@ -137,7 +153,7 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
                 setFieldError('')
                 setDisplayName(e.target.value)
               }}
-              placeholder="Aarav"
+              placeholder="Enter your name"
               className="w-full rounded-[12px] border border-hairline bg-paper px-4 py-[13px] text-[14px] font-medium text-ink transition-colors placeholder:text-muted/60 focus:border-brand-strong focus:bg-white focus:outline-none"
             />
           </div>
@@ -159,28 +175,52 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
         </div>
 
         {/* Right Column — 01 Join & 02 Host Cards */}
-        <div className="flex flex-col gap-5">
-          {/* 01 Join an auction */}
+        <div className="flex flex-col gap-4 lg:gap-5">
+          {/* Mobile segmented toggle so Join & Host CTAs both sit above the fold */}
+          <div className="grid grid-cols-2 gap-1 rounded-full border border-hairline bg-white p-1 lg:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                setFieldError('')
+                setMobileMode('host')
+              }}
+              className={`rounded-full py-2.5 text-[12.5px] font-bold transition-colors ${
+                mobileMode === 'host' ? 'bg-ink text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              Host
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFieldError('')
+                setMobileMode('join')
+              }}
+              className={`rounded-full py-2.5 text-[12.5px] font-bold transition-colors ${
+                mobileMode === 'join' ? 'bg-ink text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              Join
+            </button>
+          </div>
+
+          {/* 01 Join a room */}
           <form
             onSubmit={handleJoin}
-            className="flex flex-col gap-4 rounded-[24px] border border-hairline bg-white p-6"
+            className={`${mobileMode === 'join' ? 'flex' : 'hidden lg:flex'} flex-col gap-4 rounded-[24px] border border-hairline bg-white p-5 lg:p-6`}
           >
             <div className="flex items-center gap-3 font-display font-bold">
               <h2 className="text-[22px] leading-[1.3] text-ink lg:text-[26px]">
-                Join an auction
+                Join a room
               </h2>
             </div>
-
-            <p className="text-[13px] font-medium text-muted">
-              Your friends have a room? Pull up a chair.
-            </p>
 
             <div className="flex flex-col gap-[7px]">
               <label
                 htmlFor="auction-room-code"
                 className="text-[11px] font-bold uppercase tracking-[0.04em] text-muted"
               >
-                6-CHARACTER ROOM CODE <span className="text-live">*</span>
+                ROOM CODE <span className="text-live">*</span>
               </label>
               <input
                 id="auction-room-code"
@@ -204,25 +244,20 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
               disabled={busy || !canJoin}
               className="flex w-full items-center justify-center rounded-full bg-ink px-5 py-[14px] text-[13px] font-bold text-white transition-all hover:bg-ink/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {busy ? 'Connecting…' : 'Join the room  →'}
+              {busy ? 'Joining…' : 'Join room  →'}
             </button>
           </form>
 
-          {/* 02 Host an auction */}
+          {/* 02 Create a room */}
           <form
             onSubmit={handleCreate}
-            className="flex flex-col gap-4 rounded-[24px] border border-sage-leader bg-sage-leader p-6"
+            className={`${mobileMode === 'host' ? 'flex' : 'hidden lg:flex'} flex-col gap-4 rounded-[24px] border border-sage-leader bg-sage-leader p-5 lg:p-6`}
           >
             <div className="flex items-center gap-3 font-display font-bold">
-
               <h2 className="text-[22px] leading-[1.3] text-ink lg:text-[26px]">
-                Host an auction
+                Create a room
               </h2>
             </div>
-
-            <p className="text-[13px] font-medium text-brand-strong">
-              Set the room. Invite your rivals. Run the table.
-            </p>
 
             <div className="flex flex-col gap-[7px]">
               <label
@@ -242,13 +277,13 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
                   setFieldError('')
                   setRoomName(e.target.value)
                 }}
-
+                placeholder="e.g. Weekend Auction"
                 className="w-full rounded-[12px] border border-hairline bg-paper px-4 py-[13px] text-[14px] font-medium text-ink transition-colors placeholder:text-muted/60 focus:border-brand-strong focus:bg-white focus:outline-none"
               />
             </div>
 
             <p className="hidden text-[11px] font-medium text-brand-strong lg:block">
-              ₹120 Cr purse  ·  10 teams  ·  {IPL_2027_AUCTION_PLAYERS.length}-player IPL 2027 pool
+              ₹120 Cr purse  ·  10 teams  ·  {IPL_2027_AUCTION_PLAYERS.length} players
             </p>
 
             <button
@@ -256,7 +291,7 @@ export default function AuctionWelcome({ initialRoomCode = '' }) {
               disabled={busy || !canCreate}
               className="flex w-full items-center justify-center rounded-full bg-white px-5 py-[14px] text-[13px] font-bold text-ink transition-all hover:bg-white/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {busy ? 'Creating room…' : 'Create a room  →'}
+              {busy ? 'Creating…' : 'Create room  →'}
             </button>
           </form>
         </div>

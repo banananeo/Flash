@@ -12,9 +12,11 @@ import {
   getBidStepLakh,
   getEffectiveAuctionPool,
   getNextBidLakh,
+  getSeatRtmRemaining,
   validateTeamBid,
 } from '../../lib/auctionEngine'
 import { useAuctionStore } from '../../store/useAuctionStore'
+import AuctionRtmPanel from './AuctionRtmPanel'
 import PlayerPortrait from './PlayerPortrait'
 
 const pad2 = (n) => String(Math.max(0, Math.floor(n))).padStart(2, '0')
@@ -24,9 +26,15 @@ function buildCareerItems(player) {
   if (!player) return []
   const items = []
   if (player.iplMatches != null) items.push({ label: 'IPL', value: String(player.iplMatches) })
+  if (player.iplRuns != null && player.iplRuns > 0) {
+    items.push({ label: 'RUNS', value: Number(player.iplRuns).toLocaleString('en-IN') })
+  }
+  if (player.iplWickets != null && player.iplWickets > 0) {
+    items.push({ label: 'WKTS', value: String(player.iplWickets) })
+  }
   if (player.team2026) {
     items.push({
-      label: '2026',
+      label: 'PREV',
       value:
         player.ipl2026Matches != null
           ? `${player.team2026} (${player.ipl2026Matches})`
@@ -48,6 +56,7 @@ export default function AuctionLiveRoom() {
   const clockOffsetMs = useAuctionStore((s) => s.clockOffsetMs)
   const connectedManagerIds = useAuctionStore((s) => s.connectedManagerIds)
   const placeBid = useAuctionStore((s) => s.placeBid)
+  const performRtmAction = useAuctionStore((s) => s.performRtmAction)
   const resolveCurrentLot = useAuctionStore((s) => s.resolveCurrentLot)
   const hostControl = useAuctionStore((s) => s.hostControl)
   const openSquadsSheet = useAuctionStore((s) => s.openSquadsSheet)
@@ -93,11 +102,16 @@ export default function AuctionLiveRoom() {
   const remainingSeconds = Math.ceil(remainingMs / 1000)
   const progressPct = Math.max(0, Math.min(100, (remainingMs / totalClockMs) * 100))
 
+  const lotPhase = lot?.phase || 'NORMAL_BIDDING'
+  const isRtmPhase = lotPhase !== 'NORMAL_BIDDING' && Boolean(lot?.rtm)
+  const myRtmRemaining = getSeatRtmRemaining(mySeat)
+
   const bidValidation = useMemo(() => {
-    if (isPaused) return { ok: false, reason: 'Room is paused by host' }
-    if (!mySeat) return { ok: false, reason: 'Spectating room' }
+    if (isPaused) return { ok: false, reason: 'Auction paused' }
+    if (isRtmPhase) return { ok: false, reason: 'RTM in progress' }
+    if (!mySeat) return { ok: false, reason: 'Spectating' }
     return validateTeamBid(mySeat, player, nextBidLakh, lot?.leadingFranchise)
-  }, [isPaused, mySeat, player, nextBidLakh, lot?.leadingFranchise])
+  }, [isPaused, isRtmPhase, mySeat, player, nextBidLakh, lot?.leadingFranchise])
 
   const roomSeats = state.seats
   const effectivePool = useMemo(
@@ -140,11 +154,10 @@ export default function AuctionLiveRoom() {
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h1 className="truncate font-display text-[28px] font-bold leading-[1.2] text-ink lg:text-[38px]">
-            {room?.name || 'Matchday crew'}
+            {room?.name || 'Auction room'}
           </h1>
           <p className="text-[10px] font-bold uppercase tracking-[0.05em] text-muted">
-            {room?.code}  /  LOT {pad3(lot?.lotNumber || 1)} OF {effectivePool.length}  /  SET{' '}
-            {pad2(player?.setNo || 1)} · {player?.setCode} ({player?.setName?.toUpperCase()})
+            {room?.code}  ·  Lot {lot?.lotNumber || 1}/{effectivePool.length}  ·  {player?.setName}
           </p>
         </div>
 
@@ -153,7 +166,7 @@ export default function AuctionLiveRoom() {
             ●  {isPaused ? 'PAUSED' : 'LIVE'}
           </span>
           <span className="font-medium text-muted">
-            {connectedCount} {connectedCount === 1 ? 'manager' : 'managers'} connected
+            {connectedCount} online
           </span>
         </div>
       </div>
@@ -182,7 +195,9 @@ export default function AuctionLiveRoom() {
               ) : null}
               <span className="truncate">
                 {lastRes.status === 'sold'
-                  ? `SOLD · ${lastRes.playerName} to ${bannerTeam?.name || lastRes.franchise}`
+                  ? lastRes.viaRtm
+                    ? `RTM · ${lastRes.playerName} to ${bannerTeam?.name || lastRes.franchise}`
+                    : `SOLD · ${lastRes.playerName} to ${bannerTeam?.name || lastRes.franchise}`
                   : `UNSOLD · ${lastRes.playerName}`}
               </span>
             </div>
@@ -228,11 +243,24 @@ export default function AuctionLiveRoom() {
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-[0.05em] text-brand-strong">
-                  ON THE BLOCK
+                  NOW BIDDING
                 </span>
-                <span className="rounded-full bg-sage px-2 py-0.5 text-[9.5px] font-bold uppercase text-muted">
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase ${
+                    player?.category === 'Legend'
+                      ? 'bg-amber-50 text-amber-800'
+                      : player?.category === 'Superstar'
+                        ? 'bg-sage-leader text-brand-strong'
+                        : 'bg-sage text-muted'
+                  }`}
+                >
                   {player?.category}
                 </span>
+                {player?.previousTeam ? (
+                  <span className="rounded-full border border-hairline bg-paper px-2 py-0.5 text-[9.5px] font-bold uppercase text-ink">
+                    RTM · {player.previousTeam}
+                  </span>
+                ) : null}
               </div>
 
               <h2 className="font-display text-[26px] font-bold leading-[1.15] text-ink lg:text-[34px]">
@@ -242,11 +270,12 @@ export default function AuctionLiveRoom() {
               <p className="text-[12px] font-medium text-muted">
                 {player?.country}
                 {player?.stateAssociation ? ` (${player.stateAssociation})` : ''} ·{' '}
-                {player?.specialismLabel} · Age {player?.age}
+                {player?.specialismLabel}
+                {player?.age != null ? ` · Age ${player.age}` : ''}
               </p>
 
               <p className="text-[11px] font-medium text-muted">
-                {styleLine}  /  {player?.overseas ? 'Overseas' : 'Indian'}
+                {[styleLine, player?.overseas ? 'Overseas' : 'Indian'].filter(Boolean).join('  /  ')}
               </p>
             </div>
           </div>
@@ -303,16 +332,25 @@ export default function AuctionLiveRoom() {
               ))}
             </div>
           ) : null}
-
-          <p className="hidden text-[11px] font-medium text-muted lg:block">
-            {player?.setName} ({player?.setCode}) ·{' '}
-            {player?.overseas ? 'Overseas slot required' : 'Indian slot'} · DOB {player?.dob}
-          </p>
         </section>
 
-        {/* Column 2 — Dark Bidding Console + Mint Team Balance Card */}
+        {/* Column 2 — Dark Bidding Console (or Active RTM Console) + Mint Team Balance Card */}
         <div className="flex flex-col gap-4">
-          <section className="flex flex-col gap-4 rounded-[24px] border border-ink bg-ink p-5 lg:p-7">
+          {isRtmPhase ? (
+            <AuctionRtmPanel
+              lot={lot}
+              player={player}
+              seats={state.seats}
+              myFranchiseCode={myFranchiseCode}
+              mySeat={mySeat}
+              isPaused={isPaused}
+              busy={busy}
+              remainingSeconds={remainingSeconds}
+              progressPct={progressPct}
+              onRtmAction={performRtmAction}
+            />
+          ) : (
+            <section className="flex flex-col gap-4 rounded-[24px] border border-ink bg-ink p-5 lg:p-7">
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-sage-leader">
@@ -347,13 +385,13 @@ export default function AuctionLiveRoom() {
                     className="size-[30px] shrink-0 object-contain"
                   />
                   <p className="truncate text-[12.5px] font-bold text-white lg:text-[13px]">
-                    {leadingFranchise.name} lead
+                    Leading: {leadingFranchise.name}
                     {lot?.leadingFranchise === myFranchiseCode ? ' · You' : ''}
                   </p>
                 </>
               ) : (
                 <p className="text-[12.5px] font-semibold text-sage">
-                  No bids yet · Opens at {formatPriceLakh(basePriceLakh)}
+                  No bids yet
                 </p>
               )}
             </div>
@@ -370,8 +408,8 @@ export default function AuctionLiveRoom() {
 
             <p className="text-[10px] font-medium text-sage">
               {currentBidLakh > 0
-                ? `Next bid + ${formatPriceLakh(nextStepLakh)}  ·  Clock resets on every bid`
-                : `Opening bid ${formatPriceLakh(basePriceLakh)}  ·  Clock resets on every bid`}
+                ? `+${formatPriceLakh(nextStepLakh)} per bid`
+                : `Opening bid ${formatPriceLakh(basePriceLakh)}`}
             </p>
 
             {/* Primary Raise Paddle CTA */}
@@ -388,12 +426,11 @@ export default function AuctionLiveRoom() {
 
             <p className="text-[11px] font-medium text-sage-leader">
               {mySeat
-                ? isLeading
-                  ? `If you win at ${formatPriceLakh(currentBidLakh)}: ${formatPurseLakh(purseAfterWinLakh)} left in your purse`
-                  : `If you win: ${formatPurseLakh(purseAfterWinLakh)} left in your purse`
-                : 'Viewing live auction table'}
+                ? `Purse if won: ${formatPurseLakh(purseAfterWinLakh)}`
+                : 'Spectating'}
             </p>
-          </section>
+            </section>
+          )}
 
           {/* Your Team Balance Card (Mint) */}
           {mySeat && myFranchise ? (
@@ -418,9 +455,9 @@ export default function AuctionLiveRoom() {
                 </span>
               </div>
 
-              <div className="grid w-full grid-cols-3 gap-2 sm:gap-4">
+              <div className="grid w-full grid-cols-4 gap-2 sm:gap-3">
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="whitespace-nowrap font-display text-[17px] font-bold tabular-nums text-ink sm:text-[21px] lg:text-[24px]">
+                  <span className="whitespace-nowrap font-display text-[15px] font-bold tabular-nums text-ink sm:text-[19px] lg:text-[22px]">
                     {formatPurseLakh(mySeat.purseLakh)}
                   </span>
                   <span className="text-[9px] font-bold uppercase tracking-[0.06em] text-brand-strong">
@@ -428,19 +465,27 @@ export default function AuctionLiveRoom() {
                   </span>
                 </div>
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="whitespace-nowrap font-display text-[17px] font-bold tabular-nums text-ink sm:text-[21px] lg:text-[24px]">
-                    {mySeat.squad?.length || 0} / {AUCTION_RULES.MAX_SQUAD}
+                  <span className="whitespace-nowrap font-display text-[15px] font-bold tabular-nums text-ink sm:text-[19px] lg:text-[22px]">
+                    {mySeat.squad?.length || 0}/{AUCTION_RULES.MAX_SQUAD}
                   </span>
                   <span className="text-[9px] font-bold uppercase tracking-[0.06em] text-brand-strong">
                     SQUAD
                   </span>
                 </div>
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="whitespace-nowrap font-display text-[17px] font-bold tabular-nums text-ink sm:text-[21px] lg:text-[24px]">
-                    {mySeat.overseasCount || 0} / {AUCTION_RULES.MAX_OVERSEAS}
+                  <span className="whitespace-nowrap font-display text-[15px] font-bold tabular-nums text-ink sm:text-[19px] lg:text-[22px]">
+                    {mySeat.overseasCount || 0}/{AUCTION_RULES.MAX_OVERSEAS}
                   </span>
                   <span className="text-[9px] font-bold uppercase tracking-[0.06em] text-brand-strong">
                     OVERSEAS
+                  </span>
+                </div>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="whitespace-nowrap font-display text-[15px] font-bold tabular-nums text-ink sm:text-[19px] lg:text-[22px]">
+                    {myRtmRemaining}
+                  </span>
+                  <span className="text-[9px] font-bold uppercase tracking-[0.06em] text-brand-strong">
+                    RTM LEFT
                   </span>
                 </div>
               </div>
@@ -452,6 +497,60 @@ export default function AuctionLiveRoom() {
               ) : null}
             </button>
           ) : null}
+          {/* Mobile Quick Controls — reachable immediately below balance card without scrolling past trail & queue */}
+          {isHost || !mySeat ? (
+            <div className="flex flex-wrap items-center gap-2 lg:hidden">
+              {!mySeat ? (
+                <button
+                  type="button"
+                  onClick={() => openSquadsSheet('squads')}
+                  className="flex-1 rounded-full border border-hairline bg-white px-4 py-2.5 text-[12.5px] font-bold text-ink transition-colors active:bg-sage"
+                >
+                  Squads & Pool
+                </button>
+              ) : null}
+              {isHost ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => hostControl(isPaused ? 'resume' : 'pause')}
+                    className="flex-1 rounded-full border border-hairline bg-white px-4 py-2.5 text-[12.5px] font-bold text-ink transition-colors active:bg-sage disabled:opacity-50"
+                  >
+                    {isPaused ? 'Resume' : 'Pause'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => resolveCurrentLot({ forceSkip: true })}
+                    className="flex-1 rounded-full border border-hairline bg-white px-4 py-2.5 text-[12.5px] font-bold text-muted transition-colors active:bg-sage disabled:opacity-50"
+                  >
+                    Skip lot
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (!confirmEnd) {
+                        setConfirmEnd(true)
+                        setTimeout(() => setConfirmEnd(false), 4500)
+                        return
+                      }
+                      setConfirmEnd(false)
+                      hostControl('end')
+                    }}
+                    className={`rounded-full px-4 py-2.5 text-[12.5px] font-bold transition-colors disabled:opacity-50 ${
+                      confirmEnd
+                        ? 'bg-live text-white'
+                        : 'border border-hairline bg-white text-muted hover:text-live'
+                    }`}
+                  >
+                    {confirmEnd ? 'Confirm end →' : 'End'}
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {/* Column 3 — The Bidding Trail + Up Next Queue */}
@@ -460,7 +559,7 @@ export default function AuctionLiveRoom() {
           <section className="flex flex-col gap-4 rounded-[24px] border border-hairline bg-white p-4 lg:p-6">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-[18px] font-bold text-ink lg:text-[20px]">
-                The bidding trail
+                Recent bids
               </h3>
               <span className="text-[9px] font-bold uppercase tracking-[0.06em] text-brand-strong">
                 LIVE
@@ -500,7 +599,7 @@ export default function AuctionLiveRoom() {
               </div>
             ) : (
               <p className="py-2 text-[12px] font-medium text-muted">
-                Waiting for the opening paddle at {formatPriceLakh(basePriceLakh)}…
+                No bids yet.
               </p>
             )}
           </section>
@@ -509,14 +608,14 @@ export default function AuctionLiveRoom() {
           <section className="flex flex-col gap-3.5 rounded-[24px] border border-hairline bg-white p-4 lg:p-6">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[10px] font-bold uppercase tracking-[0.05em] text-brand-strong">
-                UP NEXT  /  {upNextPlayers[0]?.setCode || 'FINAL LOT'}
+                UP NEXT
               </p>
               <button
                 type="button"
                 onClick={() => openSquadsSheet('pool')}
                 className="text-[10px] font-bold text-muted transition-colors hover:text-ink"
               >
-                All 282 →
+                All {effectivePool.length} →
               </button>
             </div>
 
@@ -538,17 +637,17 @@ export default function AuctionLiveRoom() {
               </div>
             ) : (
               <p className="text-[12px] font-medium text-muted">
-                This is the final player in the 282-player IPL 2027 list.
+                Last player in pool.
               </p>
             )}
           </section>
         </div>
       </div>
 
-      {/* Host Controls Footer */}
-      <footer className="flex flex-col gap-3 pt-1 lg:flex-row lg:items-center lg:justify-between">
-        <p className="text-[10px] font-medium text-muted">
-          {isHost ? 'YOU’RE HOSTING' : 'LIVE ROOM'}  /  Ends automatically once all real managers fill their 25 slots.
+      {/* Host Controls Footer (Desktop) */}
+      <footer className="hidden flex-col gap-3 pt-1 lg:flex lg:flex-row lg:items-center lg:justify-between">
+        <p className="text-[10px] font-bold uppercase tracking-[0.05em] text-muted">
+          {isHost ? 'Host controls' : ''}
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -568,7 +667,7 @@ export default function AuctionLiveRoom() {
                 onClick={() => hostControl(isPaused ? 'resume' : 'pause')}
                 className="rounded-full bg-white px-[18px] py-[12px] text-[13px] font-bold text-ink shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-colors hover:bg-sage disabled:opacity-50"
               >
-                {isPaused ? 'Resume room' : 'Pause room'}
+                {isPaused ? 'Resume' : 'Pause'}
               </button>
               <button
                 type="button"

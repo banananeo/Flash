@@ -12,7 +12,9 @@ import {
   IPL_2027_AUCTION_PLAYERS,
   IPL_2027_PLAYER_BY_ID,
 } from '../data/ipl2027AuctionPlayers'
+import { buildAiRetentionsForRoom } from '../data/ipl2027OfficialRetentions'
 import {
+  decideAiRtmAction,
   getEffectiveAuctionPool,
   getNextBidLakh,
   pickAiBidder,
@@ -27,7 +29,9 @@ let expiryTickTimer = null
 
 function mapRpcError(err) {
   const msg = String(err?.message || err || '')
-  if (msg.includes('ROOM_NOT_FOUND')) return 'Room code not found. Double-check the 6 characters.'
+  if (msg.includes('ROOM_NOT_FOUND')) return 'Room code not found or already closed.'
+  if (msg.includes('ROOM_EXPIRED')) return 'This room expired after 30 minutes of inactivity.'
+  if (msg.includes('ROOM_COMPLETED')) return 'This auction has already ended.'
   if (msg.includes('FRANCHISE_TAKEN')) return 'That franchise was just claimed by another manager.'
   if (msg.includes('AUCTION_ALREADY_STARTED')) return 'This room has already started the auction.'
   if (msg.includes('STALE_BID') || msg.includes('LOT_CHANGED')) return 'Another bid just landed—tap again at the updated price.'
@@ -38,6 +42,11 @@ function mapRpcError(err) {
   if (msg.includes('OVERSEAS_LIMIT')) return 'You have reached the maximum of 8 overseas players.'
   if (msg.includes('HOST_ONLY')) return 'Only the room host can perform this action.'
   if (msg.includes('LOT_EXPIRED')) return 'Time expired on this lot.'
+  if (msg.includes('RTM_IN_PROGRESS')) return 'Normal bidding is paused while RTM is in progress.'
+  if (msg.includes('RTM_WRONG_TEAM')) return 'Only the designated team can take this RTM action.'
+  if (msg.includes('RTM_INVALID_PHASE')) return 'This RTM step has already moved on.'
+  if (msg.includes('NO_RTM_REMAINING')) return 'No RTM cards remaining for your franchise.'
+  if (msg.includes('INVALID_FINAL_BID')) return 'Enter a valid final bid at or above the current highest bid.'
   if (msg.includes('XI_OVERSEAS_LIMIT')) return 'Playing XI can have at most 4 overseas players.'
   if (msg.includes('INVALID_PLAYING_XI')) return 'Playing XI can have at most 11 players.'
   if (msg.includes('PLAYER_NOT_IN_SQUAD')) return 'Only players in your squad can be added to your Playing XI.'
@@ -52,6 +61,7 @@ function toLotPlayerPayload(p) {
     roleCode: p.roleCode,
     country: p.country,
     overseas: p.overseas,
+    previousTeam: p.previousTeam || null,
     reservePriceLakh: p.reservePriceLakh,
   }
 }
@@ -141,13 +151,21 @@ export const useAuctionStore = create((set, get) => {
         ? 'joining'
         : deriveStepForRoom(nextRoom, identity.managerId, curStep))
 
+    const isEnded = nextRoom.status === 'completed'
+    if (isEnded) {
+      saveRoomCode('')
+      syncRoomUrl('')
+    } else {
+      saveRoomCode(nextRoom.code)
+    }
+
     set({
       room: nextRoom,
       clockOffsetMs,
       step: nextStep,
-      savedRoomCode: nextRoom.code,
+      savedRoomCode: isEnded ? '' : nextRoom.code,
+      savedRoomVerified: !isEnded,
     })
-    saveRoomCode(nextRoom.code)
   }
 
   const isDriverClient = () => {
@@ -184,7 +202,8 @@ export const useAuctionStore = create((set, get) => {
       const overdueMs = nowServer - Number(lot.expiresAtMs)
       const driver = isDriverClient()
       if ((driver && overdueMs >= 150) || (!driver && overdueMs >= 1800)) {
-        const key = `${room.code}:${lot.lotNumber}`
+        const phaseKey = lot.phase || 'NORMAL_BIDDING'
+        const key = `${room.code}:${lot.lotNumber}:${phaseKey}`
         if (resolvingLotKey === key) return
         resolvingLotKey = key
         state.resolveCurrentLot({ forceSkip: false }).finally(() => {
@@ -195,7 +214,7 @@ export const useAuctionStore = create((set, get) => {
       }
     }, 350)
 
-    // 2. AI rival bidder heartbeat (driver-only, human-friendly pacing)
+    // 2. AI rival bidder & AI RTM heartbeat (driver-only, human-friendly pacing)
     const runAiLoop = () => {
       const delay = 1750 + Math.floor(Math.random() * 900)
       aiTickTimer = setTimeout(async () => {
@@ -207,13 +226,27 @@ export const useAuctionStore = create((set, get) => {
           if (lot?.playerId && lot?.expiresAtMs) {
             const nowServer = Date.now() + state.clockOffsetMs
             const remMs = Number(lot.expiresAtMs) - nowServer
-            // Wait ~1.6s after lot open/bid so humans always have crisp priority
-            if (remMs > 1800 && remMs < 13400) {
-              const player = IPL_2027_PLAYER_BY_ID.get(lot.playerId)
-              const decision = pickAiBidder(room.state, player, lot.lotNumber)
-              if (decision) {
+            const phase = lot.phase || 'NORMAL_BIDDING'
+            const player = IPL_2027_PLAYER_BY_ID.get(lot.playerId)
+
+            if (phase === 'NORMAL_BIDDING') {
+              // Wait ~1.6s after lot open/bid so humans always have crisp priority
+              if (remMs > 1800 && remMs < 13400) {
+                const decision = pickAiBidder(room.state, player, lot.lotNumber)
+                if (decision) {
+                  try {
+                    await state.placeBid({ aiFranchise: decision.franchise, silent: true })
+                  } catch {
+                    /* ignore race conflicts */
+                  }
+                }
+              }
+            } else if (remMs > 1200 && remMs < 13400) {
+              // Handle AI decisions during RTM_AVAILABLE / FINAL_BIDDER_CHANCE / FINAL_RTM_DECISION
+              const rtmDecision = decideAiRtmAction(room.state, player)
+              if (rtmDecision) {
                 try {
-                  await state.placeBid({ aiFranchise: decision.franchise, silent: true })
+                  await state.performRtmAction({ ...rtmDecision, silent: true })
                 } catch {
                   /* ignore race conflicts */
                 }
@@ -304,6 +337,7 @@ export const useAuctionStore = create((set, get) => {
     identity,
     displayName: loadSavedDisplayName(),
     savedRoomCode: loadSavedRoomCode(),
+    savedRoomVerified: false,
     room: null,
     step: 'welcome', // welcome | joining | team | retain | ready | live | completed
     joiningMeta: null,
@@ -328,6 +362,37 @@ export const useAuctionStore = create((set, get) => {
 
     closeSquadsSheet: () => set({ squadsSheetOpen: false }),
 
+    clearSavedRoom: () => {
+      saveRoomCode('')
+      syncRoomUrl('')
+      set({ savedRoomCode: '', savedRoomVerified: false })
+    },
+
+    verifySavedRoom: async () => {
+      const code = get().savedRoomCode
+      if (!code || !isSupabaseConfigured || !supabase) {
+        set({ savedRoomVerified: false })
+        return false
+      }
+      try {
+        const { data, error } = await supabase.rpc('check_auction_room_active', {
+          p_code: code,
+        })
+        if (error || !data?.active) {
+          saveRoomCode('')
+          syncRoomUrl('')
+          set({ savedRoomCode: '', savedRoomVerified: false })
+          return false
+        }
+        saveRoomCode(code)
+        set({ savedRoomCode: code, savedRoomVerified: true })
+        return true
+      } catch {
+        set({ savedRoomVerified: false })
+        return false
+      }
+    },
+
     leaveRoom: () => {
       cleanupSubscriptions()
       saveRoomCode('')
@@ -338,9 +403,26 @@ export const useAuctionStore = create((set, get) => {
         joiningMeta: null,
         connectedManagerIds: [],
         savedRoomCode: '',
+        savedRoomVerified: false,
         error: null,
         squadsSheetOpen: false,
       })
+    },
+
+    finishAndDeleteRoom: async () => {
+      const room = get().room
+      if (supabase && room?.code && room?.state?.hostManagerId === identity.managerId) {
+        try {
+          await supabase.rpc('delete_auction_room', {
+            p_code: room.code,
+            p_manager_id: identity.managerId,
+            p_secret: identity.managerSecret,
+          })
+        } catch {
+          /* ignore — pg_cron cleans up any completed room automatically */
+        }
+      }
+      get().leaveRoom()
     },
 
     // Screen 01 -> 02 -> 03: Host a new room
@@ -415,10 +497,20 @@ export const useAuctionStore = create((set, get) => {
         return true
       } catch (err) {
         cleanupSubscriptions()
+        const rawMsg = String(err?.message || err || '')
+        const isGone =
+          rawMsg.includes('ROOM_NOT_FOUND') ||
+          rawMsg.includes('ROOM_EXPIRED') ||
+          rawMsg.includes('ROOM_COMPLETED')
+        if (isGone) {
+          saveRoomCode('')
+          syncRoomUrl('')
+        }
         set({
           busy: false,
           step: 'welcome',
           joiningMeta: null,
+          ...(isGone ? { savedRoomCode: '', savedRoomVerified: false } : {}),
           error: mapRpcError(err),
         })
         return false
@@ -498,10 +590,20 @@ export const useAuctionStore = create((set, get) => {
         return true
       } catch (err) {
         cleanupSubscriptions()
+        const rawMsg = String(err?.message || err || '')
+        const isGone =
+          rawMsg.includes('ROOM_NOT_FOUND') ||
+          rawMsg.includes('ROOM_EXPIRED') ||
+          rawMsg.includes('ROOM_COMPLETED')
+        if (isGone) {
+          saveRoomCode('')
+          syncRoomUrl('')
+        }
         set({
           busy: false,
           step: 'welcome',
           joiningMeta: null,
+          ...(isGone ? { savedRoomCode: '', savedRoomVerified: false } : {}),
           error: mapRpcError(err),
         })
         return false
@@ -585,11 +687,21 @@ export const useAuctionStore = create((set, get) => {
       }
     },
 
-    // Screen 05 -> 06: Host launches live auction with Lot 001 from effective 2027 auction pool
+    // Screen 05 -> 06: Host launches live auction with AI official 2027 retentions & Lot 001
     startAuction: async () => {
       const room = get().room
       if (!supabase || !room?.code) return false
-      const pool = getEffectiveAuctionPool(room.state, IPL_2027_AUCTION_PLAYERS)
+      const aiFill = Boolean(room.state?.aiFillEnabled)
+      const aiRetentions = aiFill ? buildAiRetentionsForRoom(room.state?.seats) : {}
+      const mergedSeats = { ...(room.state?.seats || {}) }
+      if (aiFill) {
+        for (const [code, list] of Object.entries(aiRetentions)) {
+          if (!mergedSeats[code]) {
+            mergedSeats[code] = { franchise: code, isAi: true, retentions: list }
+          }
+        }
+      }
+      const pool = getEffectiveAuctionPool({ seats: mergedSeats }, IPL_2027_AUCTION_PLAYERS)
       const firstPlayer = pool[0]
       set({ busy: true, error: null })
       try {
@@ -598,7 +710,8 @@ export const useAuctionStore = create((set, get) => {
           p_manager_id: identity.managerId,
           p_secret: identity.managerSecret,
           p_first_player: toLotPlayerPayload(firstPlayer),
-          p_ai_fill: Boolean(room.state?.aiFillEnabled),
+          p_ai_fill: aiFill,
+          p_ai_retentions: aiRetentions,
         })
         if (error) throw error
         applyRoomSnapshot(data.room, data.serverNowMs, { forceStep: 'live' })
@@ -626,6 +739,39 @@ export const useAuctionStore = create((set, get) => {
           p_secret: identity.managerSecret,
           p_lot_number: lot.lotNumber,
           p_bid_lakh: nextBidLakh,
+          p_ai_franchise: aiFranchise,
+        })
+        if (error) throw error
+        applyRoomSnapshot(data.room, data.serverNowMs)
+        broadcastRoom(data.room, data.serverNowMs)
+        if (!silent) set({ busy: false })
+        return true
+      } catch (err) {
+        if (!silent) {
+          set({ busy: false, error: mapRpcError(err) })
+        }
+        return false
+      }
+    },
+
+    // Screen 06: Perform atomic RTM action (use_rtm | decline_rtm | submit_final_bid | match_rtm | decline_final_rtm)
+    performRtmAction: async ({ action, revisedBidLakh = null, aiFranchise = null, silent = false } = {}) => {
+      const room = get().room
+      const lot = room?.state?.currentLot
+      if (!supabase || !room?.code || !lot) return false
+
+      const pool = getEffectiveAuctionPool(room.state, IPL_2027_AUCTION_PLAYERS)
+      const nextPlayer = pool[Number(lot.lotNumber)] || null
+      if (!silent) set({ busy: true, error: null })
+      try {
+        const { data, error } = await supabase.rpc('auction_rtm_action', {
+          p_code: room.code,
+          p_manager_id: identity.managerId,
+          p_secret: identity.managerSecret,
+          p_lot_number: lot.lotNumber,
+          p_action: action,
+          p_revised_bid_lakh: revisedBidLakh != null ? Math.round(Number(revisedBidLakh)) : null,
+          p_next_player: toLotPlayerPayload(nextPlayer),
           p_ai_franchise: aiFranchise,
         })
         if (error) throw error

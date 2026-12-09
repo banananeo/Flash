@@ -23,6 +23,7 @@ const ID_KEY = 'flash_auction_manager_id_v1'
 const SECRET_KEY = 'flash_auction_manager_secret_v1'
 const NAME_KEY = 'flash_auction_display_name_v1'
 const ROOM_KEY = 'flash_auction_last_room_v1'
+export const ROOM_INACTIVITY_TTL_MS = 30 * 60 * 1000 // 30 minutes
 
 function randomHex(bytes = 16) {
   try {
@@ -70,7 +71,21 @@ export function saveDisplayName(name) {
 
 export function loadSavedRoomCode() {
   try {
-    return localStorage.getItem(ROOM_KEY) || ''
+    const raw = localStorage.getItem(ROOM_KEY)
+    if (!raw) return ''
+    if (raw.startsWith('{')) {
+      const parsed = JSON.parse(raw)
+      const code = String(parsed?.code || '').trim().toUpperCase()
+      const savedAtMs = Number(parsed?.savedAtMs) || 0
+      if (!/^[A-Z0-9]{6}$/.test(code) || !savedAtMs || Date.now() - savedAtMs >= ROOM_INACTIVITY_TTL_MS) {
+        localStorage.removeItem(ROOM_KEY)
+        return ''
+      }
+      return code
+    }
+    const legacy = raw.trim().toUpperCase()
+    if (/^[A-Z0-9]{6}$/.test(legacy)) return legacy
+    localStorage.removeItem(ROOM_KEY)
   } catch {
     /* ignore */
   }
@@ -79,8 +94,12 @@ export function loadSavedRoomCode() {
 
 export function saveRoomCode(code) {
   try {
-    if (code) localStorage.setItem(ROOM_KEY, String(code).toUpperCase())
-    else localStorage.removeItem(ROOM_KEY)
+    const clean = String(code || '').trim().toUpperCase()
+    if (/^[A-Z0-9]{6}$/.test(clean)) {
+      localStorage.setItem(ROOM_KEY, JSON.stringify({ code: clean, savedAtMs: Date.now() }))
+    } else {
+      localStorage.removeItem(ROOM_KEY)
+    }
   } catch {
     /* ignore */
   }

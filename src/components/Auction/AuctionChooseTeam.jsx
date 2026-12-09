@@ -5,6 +5,7 @@ import {
   getFranchise,
 } from '../../data/iplAuctionData'
 import { useAuctionStore } from '../../store/useAuctionStore'
+import MobileActionDock from './MobileActionDock'
 
 export default function AuctionChooseTeam() {
   const room = useAuctionStore((s) => s.room)
@@ -54,13 +55,10 @@ export default function AuctionChooseTeam() {
       {/* Heading */}
       <div className="flex flex-col gap-2">
         <h1 className="font-display text-[30px] font-bold leading-[1.15] tracking-[-0.02em] text-ink lg:text-[44px]">
-          Pick a badge. Make it yours.
+          Choose your team
         </h1>
-        <p className="text-[14px] font-medium text-muted">
-          One franchise per manager. Your squad starts here.
-        </p>
         <p className="text-[10px] font-bold uppercase tracking-[0.05em] text-brand-strong">
-          {(room?.name || 'MATCHDAY CREW').toUpperCase()}  /  {room?.code}  /  {humanManagersCount} OF 10 MANAGERS
+          {(room?.name || 'AUCTION ROOM').toUpperCase()}  ·  {room?.code}  ·  {humanManagersCount}/10 JOINED
         </p>
       </div>
 
@@ -78,7 +76,7 @@ export default function AuctionChooseTeam() {
       ) : null}
 
       {/* Franchise Grid + Selected Summary Card */}
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <div className="flex flex-col gap-6 pb-24 lg:flex-row lg:items-start lg:pb-0">
         <div className="grid flex-1 grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
           {IPL_AUCTION_FRANCHISES.map((f) => {
             const seat = seats[f.code]
@@ -96,7 +94,7 @@ export default function AuctionChooseTeam() {
                   clearError()
                   setSelectedCode(f.code)
                 }}
-                className={`flex min-h-[152px] flex-col items-start gap-2 rounded-[24px] border p-[14px] text-left transition-all lg:min-h-[190px] lg:p-4 ${
+                className={`flex min-h-[128px] flex-col items-start gap-2 rounded-[22px] border p-[14px] text-left transition-all lg:min-h-[190px] lg:rounded-[24px] lg:p-4 ${
                   isSelected
                     ? 'border-brand-strong bg-sage-leader'
                     : takenByOther
@@ -135,8 +133,8 @@ export default function AuctionChooseTeam() {
           })}
         </div>
 
-        {/* Selected Franchise Summary Card */}
-        <aside className="flex w-full shrink-0 flex-col gap-4 rounded-[24px] border border-hairline bg-white p-6 lg:w-[304px]">
+        {/* Selected Franchise Summary Card (Desktop Sidebar) */}
+        <aside className="hidden w-full shrink-0 flex-col gap-4 rounded-[24px] border border-hairline bg-white p-6 lg:flex lg:w-[304px]">
           <div className="flex items-center gap-3 lg:block">
             <img
               src={selectedFranchise.logo}
@@ -151,10 +149,6 @@ export default function AuctionChooseTeam() {
           <h2 className="font-display text-[24px] font-bold leading-[1.2] text-ink lg:text-[28px]">
             {selectedFranchise.name}
           </h2>
-
-          <p className="text-[13px] font-medium text-muted lg:hidden">
-            {selectedFranchise.tagline}
-          </p>
 
           <div className="flex flex-col gap-0.5">
             <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-muted">
@@ -179,14 +173,37 @@ export default function AuctionChooseTeam() {
             onClick={() => claimFranchise(selectedFranchise.code)}
             className="flex w-full items-center justify-center rounded-full bg-ink px-5 py-[15px] text-[13px] font-bold text-white transition-all hover:bg-ink/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busy ? 'Locking franchise…' : `Lock ${selectedFranchise.name}  →`}
+            {busy ? 'Selecting…' : `Select ${selectedFranchise.name}  →`}
           </button>
-
-          <p className="text-[11px] font-medium text-muted lg:hidden">
-            Your team locks when you continue.
-          </p>
         </aside>
       </div>
+
+      {/* Mobile Sticky Action Bar — Lock selected franchise without scrolling */}
+      <MobileActionDock>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img
+            src={selectedFranchise.logo}
+            alt=""
+            className="size-[34px] shrink-0 object-contain"
+          />
+          <div className="min-w-0">
+            <p className="truncate font-display text-[14px] font-bold leading-[1.2] text-ink">
+              {selectedFranchise.name}
+            </p>
+            <p className="text-[11px] font-medium text-muted">
+              ₹120 Cr purse · Max {AUCTION_RULES.MAX_RETENTIONS} retentions
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={busy || isSelectedTakenByOther}
+          onClick={() => claimFranchise(selectedFranchise.code)}
+          className="shrink-0 rounded-full bg-ink px-4 py-2.5 text-[12.5px] font-bold text-white transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {busy ? 'Selecting…' : `Select ${selectedFranchise.code} →`}
+        </button>
+      </MobileActionDock>
     </div>
   )
 }
