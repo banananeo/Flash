@@ -34,19 +34,19 @@ function mapRpcError(err) {
   if (msg.includes('ROOM_COMPLETED')) return 'This auction has already ended.'
   if (msg.includes('FRANCHISE_TAKEN')) return 'That franchise was just claimed by another manager.'
   if (msg.includes('AUCTION_ALREADY_STARTED')) return 'This room has already started the auction.'
-  if (msg.includes('STALE_BID') || msg.includes('LOT_CHANGED')) return 'Another bid just landed—tap again at the updated price.'
-  if (msg.includes('ALREADY_LEADING')) return 'You already hold the highest bid.'
-  if (msg.includes('INSUFFICIENT_PURSE')) return 'Not enough purse left for this bid.'
-  if (msg.includes('PURSE_RESERVE_GUARD')) return 'Reserve ₹30 L per remaining slot to reach 18 players.'
-  if (msg.includes('SQUAD_FULL')) return 'Your 25-player squad is already full.'
-  if (msg.includes('OVERSEAS_LIMIT')) return 'You have reached the maximum of 8 overseas players.'
-  if (msg.includes('HOST_ONLY')) return 'Only the room host can perform this action.'
+  if (msg.includes('STALE_BID') || msg.includes('LOT_CHANGED')) return 'Outbid — try again at the new price.'
+  if (msg.includes('ALREADY_LEADING')) return 'You are already the highest bidder.'
+  if (msg.includes('INSUFFICIENT_PURSE')) return 'Not enough purse left.'
+  if (msg.includes('PURSE_RESERVE_GUARD')) return 'Keep ₹30 L per slot to reach 18 players.'
+  if (msg.includes('SQUAD_FULL')) return 'Your 25-player squad is full.'
+  if (msg.includes('OVERSEAS_LIMIT')) return 'Max 8 overseas players reached.'
+  if (msg.includes('HOST_ONLY')) return 'Only the host can do this.'
   if (msg.includes('LOT_EXPIRED')) return 'Time expired on this lot.'
-  if (msg.includes('RTM_IN_PROGRESS')) return 'Normal bidding is paused while RTM is in progress.'
-  if (msg.includes('RTM_WRONG_TEAM')) return 'Only the designated team can take this RTM action.'
+  if (msg.includes('RTM_IN_PROGRESS')) return 'Bidding paused during RTM.'
+  if (msg.includes('RTM_WRONG_TEAM')) return 'Only the RTM team can do this.'
   if (msg.includes('RTM_INVALID_PHASE')) return 'This RTM step has already moved on.'
-  if (msg.includes('NO_RTM_REMAINING')) return 'No RTM cards remaining for your franchise.'
-  if (msg.includes('INVALID_FINAL_BID')) return 'Enter a valid final bid at or above the current highest bid.'
+  if (msg.includes('NO_RTM_REMAINING')) return 'No RTM cards left.'
+  if (msg.includes('INVALID_FINAL_BID')) return 'Enter a bid at or above the current bid.'
   if (msg.includes('XI_OVERSEAS_LIMIT')) return 'Playing XI can have at most 4 overseas players.'
   if (msg.includes('INVALID_PLAYING_XI')) return 'Playing XI can have at most 11 players.'
   if (msg.includes('PLAYER_NOT_IN_SQUAD')) return 'Only players in your squad can be added to your Playing XI.'
@@ -434,11 +434,11 @@ export const useAuctionStore = create((set, get) => {
       const cleanDisplay = String(displayName ?? get().displayName ?? '').trim()
       const cleanRoom = String(roomName ?? '').trim()
       if (!cleanDisplay) {
-        set({ error: 'Enter your display name before creating a room.' })
+        set({ error: 'Enter your name.' })
         return false
       }
       if (!cleanRoom) {
-        set({ error: 'Enter a room name to host an auction.' })
+        set({ error: 'Enter a room name.' })
         return false
       }
       saveDisplayName(cleanDisplay)
@@ -453,7 +453,7 @@ export const useAuctionStore = create((set, get) => {
           code: '••••••',
           existingCount: 0,
           statusLeft: 'Creating room',
-          statusRight: 'Provisioning table…',
+          statusRight: 'Setting up…',
           progress: 34,
         },
       })
@@ -481,8 +481,8 @@ export const useAuctionStore = create((set, get) => {
             roomName: room.name,
             code: room.code,
             existingCount: Object.keys(room.state?.managers || {}).length,
-            statusLeft: 'Room verified',
-            statusRight: 'Syncing teams…',
+            statusLeft: 'Room ready',
+            statusRight: 'Loading teams…',
             progress: 78,
           },
         })
@@ -525,12 +525,12 @@ export const useAuctionStore = create((set, get) => {
       }
       const cleanCode = String(code || '').trim().toUpperCase()
       if (!/^[A-Z0-9]{6}$/.test(cleanCode)) {
-        set({ error: 'Enter a valid 6-character room code (e.g. FLA7K2).' })
+        set({ error: 'Enter a 6-character room code.' })
         return false
       }
       const cleanDisplay = String(displayName ?? get().displayName ?? '').trim()
       if (!cleanDisplay) {
-        set({ error: 'Enter your display name to join a room.' })
+        set({ error: 'Enter your name.' })
         return false
       }
       saveDisplayName(cleanDisplay)
@@ -574,8 +574,8 @@ export const useAuctionStore = create((set, get) => {
             roomName: room.name,
             code: room.code,
             existingCount: Math.max(0, mgrCount - 1),
-            statusLeft: 'Room verified',
-            statusRight: 'Syncing teams…',
+            statusLeft: 'Room ready',
+            statusRight: 'Loading teams…',
             progress: 76,
           },
         })

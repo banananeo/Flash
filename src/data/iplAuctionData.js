@@ -1,6 +1,7 @@
 // Franchise registry, local Figma crests/portraits, and full IPL 2026 25-player squads for retention selection.
 
 import { IPL_2026_SQUADS_BY_TEAM } from './ipl2026Squads'
+import { PLAYER_PORTRAIT_MANIFEST } from './playerPortraits'
 import miLogo from '../assets/ipl/teams/mi.png'
 import cskLogo from '../assets/ipl/teams/csk.png'
 import rcbLogo from '../assets/ipl/teams/rcb.png'
@@ -118,16 +119,74 @@ export function getFranchise(code) {
   return FRANCHISE_BY_CODE.get(code) || IPL_AUCTION_FRANCHISES[0]
 }
 
-export function getPortraitForPlayer(player) {
+const PORTRAIT_SLUG_ALIASES = {
+  'mahendra-singh-dhoni': 'ms-dhoni',
+  'm-s-dhoni': 'ms-dhoni',
+  'vaibhav-sooryavanshi': 'vaibhav-suryavanshi',
+  'syed-khaleel-ahmed': 'khaleel-ahmed',
+  'mohammed-shami': 'mohammad-shami',
+  'mohammed-siraj': 'mohammad-siraj',
+  'lungisani-ngidi': 'lungi-ngidi',
+  'r-sai-kishore': 'sai-kishore',
+  'ravichandaran-ashwin': 'ravichandran-ashwin',
+  'shahbaz-ahamad': 'shahbaz-ahmed',
+  'digvesh-singh-rathi': 'digvesh-rathi',
+  'lhuan-dre-pretorious': 'lhuan-dre-pretorius',
+  'smaran-ravichandaran': 'smaran-ravichandran',
+  'allah-mohammad-ghazanfar': 'allah-ghazanfar',
+  'auqib-dar': 'auqib-nabi',
+  'auqib-nabi-dar': 'auqib-nabi',
+  'mohd-arshad-khan': 'arshad-khan',
+  'rasikh-dar': 'rasikh-salam',
+  'rasikh-salam-dar': 'rasikh-salam',
+  'venkata-satyanarayana-penmetsa': 'satyanarayana-raju',
+  'pvsn-raju': 'satyanarayana-raju',
+  'manimaran-siddharth': 'm-siddharth',
+  'varun-chakravarthy': 'varun-chakaravarthy',
+  'nitish-kumar-reddy': 'nitish-reddy',
+  'philip-salt': 'phil-salt',
+  'phillip-salt': 'phil-salt',
+  'william-jacks': 'will-jacks',
+  'matthew-short': 'matt-short',
+  'zakary-foulkes': 'zak-foulkes',
+  'abraham-de-villiers': 'ab-de-villiers',
+  'k-l-rahul': 'kl-rahul',
+  'vijaykumar-vyshak': 'vyshak-vijaykumar',
+  'gurnoor-singh-brar': 'gurnoor-brar',
+  'raj-bawa': 'raj-angad-bawa',
+  'yudhvir-singh': 'yudhvir-singh-charak',
+  'yudhvir-singh-charak': 'yudhvir-charak',
+  'akasha-madhwal': 'akash-madhwal',
+  'luvneet-sisodia': 'luvnith-sisodia',
+  'akshar-patel': 'axar-patel',
+}
+
+export function getPortraitMetaForPlayer(player) {
   if (!player) return null
   if (player.portraitKey && PLAYER_PORTRAITS[player.portraitKey]) {
-    return PLAYER_PORTRAITS[player.portraitKey]
+    return { src: PLAYER_PORTRAITS[player.portraitKey], kind: 'cutout' }
   }
-  const slug = String(player.name || '')
+  const rawSlug = String(player.name || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')
-  return PLAYER_PORTRAITS[slug] || null
+  const slug = PORTRAIT_SLUG_ALIASES[rawSlug] || rawSlug
+  if (PLAYER_PORTRAITS[slug]) {
+    return { src: PLAYER_PORTRAITS[slug], kind: 'cutout' }
+  }
+  if (PLAYER_PORTRAIT_MANIFEST[slug]) {
+    return PLAYER_PORTRAIT_MANIFEST[slug]
+  }
+  if (PLAYER_PORTRAIT_MANIFEST[rawSlug]) {
+    return PLAYER_PORTRAIT_MANIFEST[rawSlug]
+  }
+  return null
+}
+
+export function getPortraitForPlayer(player) {
+  return getPortraitMetaForPlayer(player)?.src || null
 }
 
 export function getPlayerInitials(name = '') {

@@ -4,6 +4,7 @@ import { Analytics } from '@vercel/analytics/react'
 import SplashScreen from './components/SplashScreen'
 import ErrorBoundary from './components/ErrorBoundary'
 import { TopBar, BottomNav } from './components/AppShell'
+import AuctionUpdateBanner from './components/AuctionUpdateBanner'
 import HomeSection from './components/Home/HomeSection'
 import LiveScoresSection from './components/LiveScores/LiveScoresSection'
 import InstallPrompt from './components/LiveScores/InstallPrompt'
@@ -70,6 +71,8 @@ export default function App() {
         <AnimatePresence>{splash && <SplashScreen onDone={hideSplash} />}</AnimatePresence>
 
         <TopBar />
+
+        <AuctionUpdateBanner />
 
         <main>
           <ErrorBoundary key={view}>

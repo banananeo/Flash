@@ -40,9 +40,9 @@ const ROLE_BADGE_STYLES = {
 }
 
 function getCompletionBadge(reason) {
-  if (reason === 'human_squads_filled') return 'All manager squads filled'
-  if (reason === 'host_ended') return 'Completed by host'
-  if (reason === 'pool_exhausted') return '2027 pool complete'
+  if (reason === 'human_squads_filled') return 'All squads filled'
+  if (reason === 'host_ended') return 'Ended by host'
+  if (reason === 'pool_exhausted') return 'Pool complete'
   return 'Auction complete'
 }
 
@@ -303,7 +303,7 @@ function PlayingXILineupCard({
           </div>
         ) : (
           <div className="rounded-[16px] border border-dashed border-white/15 px-4 py-8 text-center text-[12.5px] font-medium text-sage">
-            Pick up to 11 players from your squad on the left — or tap Auto-pick XI.
+            Select 11 players or tap Auto-pick.
           </div>
         )}
 
@@ -463,14 +463,14 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
 
   const handleSaveToRoom = async () => {
     const ok = await savePlayingXI(xiState)
-    if (ok) showToast('Playing XI saved to room ✓')
+    if (ok) showToast('Saved ✓')
   }
 
   const handleCopyShareLink = async () => {
     if (!selectedPlayers.length) return
     const url = buildPlayingXiShareUrl(sharePayloadArgs)
     const ok = await copyTextToClipboard(url)
-    showToast(ok ? 'Shareable Playing XI link copied ✓' : 'Could not copy link')
+    showToast(ok ? 'Link copied ✓' : 'Could not copy link')
   }
 
   const handleCopyText = async () => {
@@ -478,7 +478,7 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
     const shareUrl = buildPlayingXiShareUrl(sharePayloadArgs)
     const text = formatPlayingXiText({ ...sharePayloadArgs, shareUrl })
     const ok = await copyTextToClipboard(text)
-    showToast(ok ? 'Playing XI text copied for WhatsApp/chat ✓' : 'Could not copy text')
+    showToast(ok ? 'Text copied ✓' : 'Could not copy text')
   }
 
   const handleShareOrDownloadCard = async () => {
@@ -487,10 +487,10 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
     try {
       const shareUrl = buildPlayingXiShareUrl(sharePayloadArgs)
       const result = await shareOrDownloadPoster({ ...sharePayloadArgs, shareUrl })
-      if (result === 'shared') showToast('Playing XI card shared ✓')
-      else if (result === 'downloaded') showToast('Playing XI PNG card downloaded ✓')
+      if (result === 'shared') showToast('Shared ✓')
+      else if (result === 'downloaded') showToast('PNG saved ✓')
     } catch {
-      showToast('Could not generate Playing XI image')
+      showToast('Could not create image')
     } finally {
       setExporting(false)
     }
@@ -545,10 +545,10 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.05em] text-brand-strong">
-                PICK YOUR PLAYING XI · {franchise.code}
+                YOUR SQUAD · {franchise.code}
               </p>
               <p className="mt-0.5 text-[12px] font-medium text-muted">
-                Choose up to 11 players (max 4 overseas) from your {squad.length}-player squad.
+                Pick 11 players (max 4 overseas)
               </p>
             </div>
 
@@ -737,7 +737,7 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
           <div className="flex flex-col gap-3 rounded-[24px] border border-hairline bg-white p-5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] font-bold uppercase tracking-[0.05em] text-brand-strong">
-                SAVE & SHARE YOUR XI
+                SHARE PLAYING XI
               </p>
               {toast ? (
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-strong">
@@ -748,9 +748,7 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
 
             {selectedPlayers.length < PLAYING_XI_RULES.SIZE && squad.length >= PLAYING_XI_RULES.SIZE ? (
               <p className="text-[11.5px] font-medium text-muted">
-                Pick {PLAYING_XI_RULES.SIZE - selectedPlayers.length} more{' '}
-                {PLAYING_XI_RULES.SIZE - selectedPlayers.length === 1 ? 'player' : 'players'} to
-                complete your 11.
+                Pick {PLAYING_XI_RULES.SIZE - selectedPlayers.length} more to complete your XI.
               </p>
             ) : null}
 
@@ -760,7 +758,7 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
               onClick={handleSaveToRoom}
               className="flex w-full items-center justify-center gap-2 rounded-full bg-ink px-5 py-3 text-[13px] font-bold text-white transition-all hover:bg-ink/90 active:scale-[0.99] disabled:opacity-45"
             >
-              {busy ? 'Saving Playing XI…' : 'Save Playing XI to Room'}
+              {busy ? 'Saving…' : 'Save Playing XI'}
             </button>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -846,7 +844,7 @@ function AuctionOverviewTab({ room, myFranchiseCode, onInspectTeam }) {
           <div className="flex items-center gap-2">
             <Trophy size={16} className="text-brand-strong" />
             <h2 className="font-display text-[18px] font-bold text-ink">
-              Biggest Auction Buys
+              Top buys
             </h2>
           </div>
           <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-muted">
@@ -884,7 +882,7 @@ function AuctionOverviewTab({ room, myFranchiseCode, onInspectTeam }) {
           </div>
         ) : (
           <p className="py-4 text-[13px] font-medium text-muted">
-            No live auction bids were closed before the room completed.
+            No players sold.
           </p>
         )}
       </section>
@@ -893,9 +891,9 @@ function AuctionOverviewTab({ room, myFranchiseCode, onInspectTeam }) {
       <section className="rounded-[24px] border border-hairline bg-white p-5 lg:p-6">
         <div className="flex items-center justify-between gap-2 pb-4">
           <h2 className="font-display text-[18px] font-bold text-ink">
-            Franchise Summary
+            Teams
           </h2>
-          <span className="text-[11px] font-medium text-muted">Tap a team to inspect squad & XI</span>
+          <span className="text-[11px] font-medium text-muted">Tap a team to view</span>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1065,30 +1063,37 @@ function AllSquadsAndXIsTab({ room, myFranchiseCode, selectedTeam, setSelectedTe
           {squad.map((p, idx) => (
             <div
               key={`${p.id}-${idx}`}
-              className="flex items-center justify-between gap-3 px-4 py-3"
+              className="flex items-center justify-between gap-3 px-4 py-2.5"
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="truncate text-[13.5px] font-bold text-ink">{p.name}</p>
-                  {p.retained ? (
-                    <span className="rounded bg-sage-leader px-1.5 py-0.5 text-[9px] font-bold uppercase text-brand-strong">
-                      Retained
-                    </span>
-                  ) : null}
-                  {p.viaRtm ? (
-                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">
-                      RTM
-                    </span>
-                  ) : null}
-                  {p.overseas ? (
-                    <span className="rounded bg-sage px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted">
-                      OS
-                    </span>
-                  ) : null}
+              <div className="flex min-w-0 items-center gap-2.5">
+                <PlayerPortrait
+                  player={p}
+                  variant="row"
+                  className="size-[36px] shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-[13.5px] font-bold text-ink">{p.name}</p>
+                    {p.retained ? (
+                      <span className="rounded bg-sage-leader px-1.5 py-0.5 text-[9px] font-bold uppercase text-brand-strong">
+                        Retained
+                      </span>
+                    ) : null}
+                    {p.viaRtm ? (
+                      <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">
+                        RTM
+                      </span>
+                    ) : null}
+                    {p.overseas ? (
+                      <span className="rounded bg-sage px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted">
+                        OS
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] font-medium text-muted">
+                    {p.roleCode} · {p.country}
+                  </p>
                 </div>
-                <p className="text-[11px] font-medium text-muted">
-                  {p.roleCode} · {p.country}
-                </p>
               </div>
               <span className="shrink-0 font-display text-[14px] font-bold tabular-nums text-ink">
                 {formatPriceLakh(p.priceLakh)}
@@ -1098,7 +1103,7 @@ function AllSquadsAndXIsTab({ room, myFranchiseCode, selectedTeam, setSelectedTe
         </div>
       ) : (
         <p className="rounded-[20px] border border-hairline bg-white p-6 text-center text-[12.5px] font-medium text-muted">
-          No players signed by {activeFranchise.name}.
+          No players yet.
         </p>
       )}
     </div>
@@ -1154,7 +1159,7 @@ export function SharedPlayingXIView({ sharedXI, onDismiss }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-brand-strong">
-            SHARED PLAYING XI · FLASH IPL AUCTION
+            PLAYING XI
           </p>
           <h1 className="mt-1 font-display text-[30px] font-bold leading-[1.15] text-ink sm:text-[38px]">
             {sharedXI.managerName}’s {franchise.code} XI
@@ -1165,7 +1170,7 @@ export function SharedPlayingXIView({ sharedXI, onDismiss }) {
           onClick={onDismiss}
           className="rounded-full bg-ink px-4 py-2.5 text-[12.5px] font-bold text-white transition-opacity hover:opacity-90"
         >
-          Build your own →
+          Start an auction →
         </button>
       </div>
 
@@ -1256,7 +1261,7 @@ export default function AuctionCompletedSummary() {
             </span>
           </div>
           <h1 className="mt-1.5 font-display text-[30px] font-bold leading-[1.15] text-ink lg:text-[42px]">
-            {room?.name || 'Matchday crew'} — Summary & Playing XI
+            {room?.name || 'Auction room'}
           </h1>
         </div>
 
@@ -1265,7 +1270,7 @@ export default function AuctionCompletedSummary() {
           onClick={isHost ? finishAndDeleteRoom : leaveRoom}
           className="rounded-full bg-ink px-5 py-3 text-[13px] font-bold text-white transition-opacity hover:opacity-90"
         >
-          {isHost ? 'Finish & Close Room →' : 'Back to Auction Hub →'}
+          {isHost ? 'Close room' : 'Exit room'}
         </button>
       </div>
 
@@ -1294,7 +1299,7 @@ export default function AuctionCompletedSummary() {
           <p className="mt-1 font-display text-[22px] font-bold tabular-nums text-ink">
             {formatPriceLakh(totalAuctionSpendLakh)}
           </p>
-          <p className="mt-0.5 text-[11.5px] font-medium text-muted">Across live lots</p>
+          <p className="mt-0.5 text-[11.5px] font-medium text-muted">Total spent</p>
         </div>
 
         <div className="rounded-[20px] border border-hairline bg-white p-4">

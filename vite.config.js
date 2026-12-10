@@ -392,6 +392,16 @@ export default defineConfig(() => {
               },
             },
             {
+              urlPattern: ({ sameOrigin, url }) =>
+                sameOrigin && url.pathname.startsWith('/players/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'auction-player-portraits',
+                cacheableResponse: { statuses: [200] },
+                expiration: { maxEntries: 420, maxAgeSeconds: 30 * 86400 },
+              },
+            },
+            {
               urlPattern: /\/api\/news.*/i,
               handler: 'NetworkFirst',
               options: {

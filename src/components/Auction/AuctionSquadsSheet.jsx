@@ -15,6 +15,7 @@ import {
   normalizePlayerName,
 } from '../../lib/auctionEngine'
 import { useAuctionStore } from '../../store/useAuctionStore'
+import PlayerPortrait from './PlayerPortrait'
 
 function SquadsContent({ room, myFranchiseCode }) {
   const seats = room?.state?.seats || {}
@@ -87,30 +88,37 @@ function SquadsContent({ room, myFranchiseCode }) {
           {squad.map((p, idx) => (
             <div
               key={`${p.id}-${idx}`}
-              className="flex items-center justify-between gap-3 px-4 py-3"
+              className="flex items-center justify-between gap-3 px-4 py-2.5"
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="truncate text-[13px] font-bold text-ink">{p.name}</p>
-                  {p.retained ? (
-                    <span className="rounded bg-sage-leader px-1.5 py-0.5 text-[9px] font-bold uppercase text-brand-strong">
-                      Retained
-                    </span>
-                  ) : null}
-                  {p.viaRtm ? (
-                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">
-                      RTM
-                    </span>
-                  ) : null}
-                  {p.overseas ? (
-                    <span className="rounded bg-sage px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted">
-                      OS
-                    </span>
-                  ) : null}
+              <div className="flex min-w-0 items-center gap-2.5">
+                <PlayerPortrait
+                  player={p}
+                  variant="row"
+                  className="size-[36px] shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-[13px] font-bold text-ink">{p.name}</p>
+                    {p.retained ? (
+                      <span className="rounded bg-sage-leader px-1.5 py-0.5 text-[9px] font-bold uppercase text-brand-strong">
+                        Retained
+                      </span>
+                    ) : null}
+                    {p.viaRtm ? (
+                      <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">
+                        RTM
+                      </span>
+                    ) : null}
+                    {p.overseas ? (
+                      <span className="rounded bg-sage px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted">
+                        OS
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-[11px] font-medium text-muted">
+                    {p.roleCode} · {p.country}
+                  </p>
                 </div>
-                <p className="text-[11px] font-medium text-muted">
-                  {p.roleCode} · {p.country}
-                </p>
               </div>
               <span className="shrink-0 font-display text-[14px] font-bold tabular-nums text-ink">
                 {formatPriceLakh(p.priceLakh)}
@@ -120,7 +128,7 @@ function SquadsContent({ room, myFranchiseCode }) {
         </div>
       ) : (
         <p className="rounded-[18px] border border-hairline bg-white p-6 text-center text-[12.5px] font-medium text-muted">
-          No players signed by {activeFranchise.name} yet.
+          No players yet.
         </p>
       )}
     </div>
@@ -198,10 +206,10 @@ function PoolExplorerContent({ room }) {
             id="auction-pool-search"
             name="poolSearch"
             type="text"
-            aria-label={`Search ${IPL_2027_AUCTION_PLAYERS.length}-player All-Star auction pool`}
+            aria-label={`Search ${IPL_2027_AUCTION_PLAYERS.length}-player auction pool`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Search ${IPL_2027_AUCTION_PLAYERS.length} legends, superstars & capped players…`}
+            placeholder="Search players…"
             className="w-full rounded-[12px] border border-hairline bg-paper py-2 pl-8 pr-3 text-[12.5px] font-medium text-ink placeholder:text-muted/65 focus:border-brand-strong focus:bg-white focus:outline-none"
           />
         </div>
@@ -244,7 +252,7 @@ function PoolExplorerContent({ room }) {
       </div>
 
       <p className="text-[11px] font-semibold text-muted">
-        Showing {filtered.length} of {IPL_2027_AUCTION_PLAYERS.length} All-Star IPL auction players
+        {filtered.length} of {IPL_2027_AUCTION_PLAYERS.length} players
       </p>
 
       <div className="divide-y divide-hairline rounded-[18px] border border-hairline bg-white">
@@ -256,25 +264,32 @@ function PoolExplorerContent({ room }) {
 
           return (
             <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-display text-[10.5px] font-semibold tabular-nums text-muted">
-                    #{String(p.srNo).padStart(3, '0')}
-                  </span>
-                  <p className="truncate text-[13px] font-bold text-ink">{p.name}</p>
-                  <span className="shrink-0 rounded bg-sage px-1.5 py-[1px] font-display text-[9px] font-bold text-muted">
-                    {p.setCode}
-                  </span>
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <PlayerPortrait
+                  player={p}
+                  variant="row"
+                  className="size-[36px] shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-display text-[10.5px] font-semibold tabular-nums text-muted">
+                      #{String(p.srNo).padStart(3, '0')}
+                    </span>
+                    <p className="truncate text-[13px] font-bold text-ink">{p.name}</p>
+                    <span className="shrink-0 rounded bg-sage px-1.5 py-[1px] font-display text-[9px] font-bold text-muted">
+                      {p.setCode}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] font-medium text-muted">
+                    {p.country}
+                    {p.stateAssociation ? ` (${p.stateAssociation})` : ''} · {p.roleCode}
+                    {p.age != null ? ` · Age ${p.age}` : ''}
+                    {p.iplMatches != null ? ` · IPL ${p.iplMatches}` : ''}
+                    {p.iplRuns ? ` · ${Number(p.iplRuns).toLocaleString('en-IN')} runs` : ''}
+                    {p.iplWickets ? ` · ${p.iplWickets} wkts` : ''}
+                    {p.team2026 ? ` · Prev: ${p.team2026}` : ''}
+                  </p>
                 </div>
-                <p className="mt-0.5 truncate text-[11px] font-medium text-muted">
-                  {p.country}
-                  {p.stateAssociation ? ` (${p.stateAssociation})` : ''} · {p.roleCode}
-                  {p.age != null ? ` · Age ${p.age}` : ''}
-                  {p.iplMatches != null ? ` · IPL ${p.iplMatches}` : ''}
-                  {p.iplRuns ? ` · ${Number(p.iplRuns).toLocaleString('en-IN')} runs` : ''}
-                  {p.iplWickets ? ` · ${p.iplWickets} wkts` : ''}
-                  {p.team2026 ? ` · Prev: ${p.team2026}` : ''}
-                </p>
               </div>
 
               <div className="shrink-0 text-right">
@@ -391,7 +406,7 @@ export default function AuctionSquadsSheet() {
                     tab === 'pool' ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'
                   }`}
                 >
-                  {IPL_2027_AUCTION_PLAYERS.length}-Player Pool
+                  Pool ({IPL_2027_AUCTION_PLAYERS.length})
                 </button>
               </div>
 

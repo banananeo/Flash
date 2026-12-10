@@ -49,25 +49,25 @@ export function getMaxSafeBidLakh(seat, rules = AUCTION_RULES) {
 }
 
 export function validateTeamBid(seat, player, bidLakh, leadingFranchise, rules = AUCTION_RULES) {
-  if (!seat || !player) return { ok: false, reason: 'Select a franchise first' }
+  if (!seat || !player) return { ok: false, reason: 'Select a team first' }
   if (leadingFranchise && leadingFranchise === seat.franchise) {
-    return { ok: false, reason: 'You already hold the highest bid' }
+    return { ok: false, reason: 'Highest bidder' }
   }
   const squad = Array.isArray(seat.squad) ? seat.squad : []
   if (squad.length >= rules.MAX_SQUAD) {
     return { ok: false, reason: `Squad full (${rules.MAX_SQUAD}/${rules.MAX_SQUAD})` }
   }
   if (player.overseas && (seat.overseasCount || 0) >= rules.MAX_OVERSEAS) {
-    return { ok: false, reason: `Overseas cap reached (${rules.MAX_OVERSEAS}/${rules.MAX_OVERSEAS})` }
+    return { ok: false, reason: `Overseas limit (${rules.MAX_OVERSEAS}/${rules.MAX_OVERSEAS})` }
   }
   if ((seat.purseLakh || 0) < bidLakh) {
-    return { ok: false, reason: 'Not enough purse remaining' }
+    return { ok: false, reason: 'Not enough purse' }
   }
   const maxSafe = getMaxSafeBidLakh(seat, rules)
   if (bidLakh > maxSafe && squad.length < rules.MIN_SQUAD) {
     return {
       ok: false,
-      reason: `Reserve ₹30 L per slot to reach ${rules.MIN_SQUAD} players`,
+      reason: `Keep ₹30 L/slot for ${rules.MIN_SQUAD} players`,
     }
   }
   return { ok: true, reason: '' }
@@ -213,23 +213,23 @@ export function getSeatRtmRemaining(seat, rules = AUCTION_RULES) {
 export function validateRtmMatch(seat, player, bidLakh, rules = AUCTION_RULES) {
   if (!seat || !player) return { ok: false, reason: 'Unavailable' }
   if (getSeatRtmRemaining(seat, rules) <= 0) {
-    return { ok: false, reason: 'No RTM cards remaining' }
+    return { ok: false, reason: 'No RTM cards left' }
   }
   const squad = Array.isArray(seat.squad) ? seat.squad : []
   if (squad.length >= rules.MAX_SQUAD) {
     return { ok: false, reason: `Squad full (${rules.MAX_SQUAD}/${rules.MAX_SQUAD})` }
   }
   if (player.overseas && (seat.overseasCount || 0) >= rules.MAX_OVERSEAS) {
-    return { ok: false, reason: `Overseas cap reached (${rules.MAX_OVERSEAS}/${rules.MAX_OVERSEAS})` }
+    return { ok: false, reason: `Overseas limit (${rules.MAX_OVERSEAS}/${rules.MAX_OVERSEAS})` }
   }
   if ((seat.purseLakh || 0) < bidLakh) {
-    return { ok: false, reason: `Insufficient purse (${formatPurseLakh(seat.purseLakh)} left)` }
+    return { ok: false, reason: `Not enough purse (${formatPurseLakh(seat.purseLakh)} left)` }
   }
   const maxSafe = getMaxSafeBidLakh(seat, rules)
   if (bidLakh > maxSafe && squad.length < rules.MIN_SQUAD) {
     return {
       ok: false,
-      reason: `Reserve ₹30 L per slot to reach ${rules.MIN_SQUAD} players`,
+      reason: `Keep ₹30 L/slot for ${rules.MIN_SQUAD} players`,
     }
   }
   return { ok: true, reason: '' }

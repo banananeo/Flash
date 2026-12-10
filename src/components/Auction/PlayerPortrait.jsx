@@ -1,27 +1,35 @@
 import { useState } from 'react'
-import { getPlayerInitials, getPortraitForPlayer } from '../../data/iplAuctionData'
+import { getPlayerInitials, getPortraitMetaForPlayer } from '../../data/iplAuctionData'
 
-// Renders bundled Figma player cutouts cleanly; falls back to an editorial Nordic Daylight
-// monogram portrait for players without a bundled cutout photo.
+// Renders verified studio cutouts (object-contain) and studio headshots (object-cover),
+// falling back cleanly to a Nordic Daylight monogram when no photo is available.
 export default function PlayerPortrait({
   player,
   variant = 'hero', // 'hero' | 'mobileHero' | 'row'
   className = '',
 }) {
-  const [imgFailed, setImgFailed] = useState(false)
-  const src = getPortraitForPlayer(player)
+  const [failedSrc, setFailedSrc] = useState('')
+  const meta = getPortraitMetaForPlayer(player)
+  const src = meta?.src || null
+  const isPhoto = meta?.kind === 'photo'
   const initials = getPlayerInitials(player?.name)
 
   const bgClass = variant === 'row' ? 'bg-sage rounded-[10px]' : 'bg-sage-leader rounded-[16px]'
 
-  if (src && !imgFailed) {
+  if (src && failedSrc !== src) {
     return (
       <div className={`relative overflow-hidden ${bgClass} ${className}`}>
         <img
           src={src}
           alt={player?.name || 'Player portrait'}
-          onError={() => setImgFailed(true)}
-          className="h-full w-full object-contain object-bottom"
+          loading={variant === 'row' ? 'lazy' : 'eager'}
+          decoding="async"
+          onError={() => setFailedSrc(src)}
+          className={
+            isPhoto
+              ? 'h-full w-full object-cover object-top'
+              : 'h-full w-full object-contain object-bottom'
+          }
         />
       </div>
     )

@@ -4,7 +4,7 @@ import {
   IPL_2027_AUCTION_PLAYERS,
   IPL_2027_PLAYER_BY_ID,
 } from '../../data/ipl2027AuctionPlayers'
-import { AUCTION_RULES, getFranchise } from '../../data/iplAuctionData'
+import { AUCTION_RULES, getFranchise, getPortraitForPlayer } from '../../data/iplAuctionData'
 import {
   formatPriceLakh,
   formatPurseLakh,
@@ -123,6 +123,17 @@ export default function AuctionLiveRoom() {
     const startIdx = Number(lot?.lotNumber || 1)
     return effectivePool.slice(startIdx, startIdx + 3)
   }, [effectivePool, lot?.lotNumber])
+
+  // Preload next 2 player portraits so lot transitions display instantly
+  useEffect(() => {
+    for (const np of upNextPlayers.slice(0, 2)) {
+      const src = getPortraitForPlayer(np)
+      if (src) {
+        const img = new Image()
+        img.src = src
+      }
+    }
+  }, [upNextPlayers])
 
   const careerItems = useMemo(() => buildCareerItems(player), [player])
   const trail = Array.isArray(lot?.trail) ? lot.trail : []
