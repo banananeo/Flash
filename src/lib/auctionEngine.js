@@ -1,4 +1,4 @@
-import { AUCTION_RULES, IPL_AUCTION_FRANCHISES } from '../data/iplAuctionData'
+import { AUCTION_RULES } from '../data/iplAuctionData'
 
 // All monetary values are stored in integer Lakhs (100 L = ₹1 Cr, 12000 L = ₹120 Cr)
 // so bid arithmetic never suffers from floating-point drift.
@@ -71,87 +71,6 @@ export function validateTeamBid(seat, player, bidLakh, leadingFranchise, rules =
     }
   }
   return { ok: true, reason: '' }
-}
-
-// Deterministic intrinsic value heuristic (in Lakhs) for AI rival bidders
-export function estimatePlayerValueLakh(player) {
-  if (!player) return 30
-  let val = Number(player.reservePriceLakh) || 30
-  const ipl = Number(player.iplMatches) || 0
-  const t20 = Number(player.t20Caps) || 0
-  const odi = Number(player.odiCaps) || 0
-  const runs = Number(player.iplRuns) || 0
-  const wkts = Number(player.iplWickets) || 0
-  const played2026 = Number(player.ipl2026Matches) || 0
-
-  if (player.category === 'Legend') {
-    val += 250
-    val += Math.min(450, Math.round(runs * 0.08))
-    val += Math.min(450, Math.round(wkts * 2.6))
-    val += Math.min(200, ipl * 1.1)
-    if (player.roleCode === 'AR' || player.roleCode === 'WK') val += 125
-  } else if (player.category === 'Superstar') {
-    val = Math.max(val * 3.8, val + 450)
-    if (player.roleCode === 'AR' || player.roleCode === 'WK') val += 150
-    if (player.reservePriceLakh >= 200) val += 250
-  } else if (player.category === 'Capped') {
-    val += Math.min(350, ipl * 3.2)
-    val += Math.min(200, t20 * 2.2)
-    val += Math.min(80, odi * 0.5)
-    if (player.setCode === 'M1' || player.setCode === 'M2') val += 450
-    if (player.reservePriceLakh >= 200) val += 200
-    if (player.roleCode === 'AR' || player.roleCode === 'WK') val += 100
-    if (player.age != null && player.age <= 26) val += 120
-    if (played2026 >= 5) val += 100
-  } else {
-    val += Math.min(180, ipl * 3.5)
-    if (played2026 >= 4) val += 90
-    if (player.age != null && player.age <= 23) val += 35
-    if (player.roleCode === 'AR' || player.roleCode === 'WK') val += 25
-  }
-
-  // Round to nearest 25L above 100L, or 5L below 100L
-  const capped = Math.min(1800, Math.max(player.reservePriceLakh || 30, Math.round(val)))
-  return capped >= 100 ? Math.round(capped / 25) * 25 : Math.round(capped / 5) * 5
-}
-
-// Picks an eligible AI-controlled franchise willing to place the next bid
-export function pickAiBidder(roomState, player, lotNumber) {
-  if (!roomState || !player || !roomState.aiFillEnabled) return null
-  const lot = roomState.currentLot
-  if (!lot) return null
-
-  const nextBidLakh = getNextBidLakh(lot.currentBidLakh, player.reservePriceLakh)
-  const baseValue = estimatePlayerValueLakh(player)
-  const seats = roomState.seats || {}
-  const candidates = []
-
-  for (const f of IPL_AUCTION_FRANCHISES) {
-    const seat = seats[f.code]
-    if (!seat || !seat.isAi) continue
-    const check = validateTeamBid(seat, player, nextBidLakh, lot.leadingFranchise)
-    if (!check.ok) continue
-
-    // Stable per-(franchise, lot) personality variance (±35%)
-    const hash = ((f.code.charCodeAt(0) * 31 + f.code.charCodeAt(1) * 17 + lotNumber * 13) % 70) - 30
-    const multiplier = 1 + hash / 100
-    const squad = seat.squad || []
-    const roleCount = squad.filter((p) => p.roleCode === player.roleCode).length
-    const needBonus = roleCount < 3 ? 1.18 : roleCount >= 6 ? 0.72 : 1.0
-    const purseFactor = Math.min(1.25, Math.max(0.55, (seat.purseLakh || 0) / 8000))
-    const maxWilling = Math.round(baseValue * multiplier * needBonus * purseFactor)
-
-    if (nextBidLakh <= maxWilling) {
-      candidates.push({ franchise: f.code, margin: maxWilling - nextBidLakh })
-    }
-  }
-
-  if (!candidates.length) return null
-  candidates.sort((a, b) => b.margin - a.margin)
-  // Pick among top 2 eager AI teams so bidding wars feel natural
-  const pickPool = candidates.slice(0, Math.min(2, candidates.length))
-  const pick = pickPool[(lot.bidCount || 0) % pickPool.length]
-  return { franchise: pick.franchise, bidLakh: nextBidLakh }
 }
 
 export function normalizePlayerName(name = '') {
@@ -233,65 +152,6 @@ export function validateRtmMatch(seat, player, bidLakh, rules = AUCTION_RULES) {
     }
   }
   return { ok: true, reason: '' }
-}
-
-export function decideAiRtmAction(roomState, player) {
-  const lot = roomState?.currentLot
-  const rtm = lot?.rtm
-  if (!lot || !rtm || !player) return null
-  const phase = lot.phase || 'NORMAL_BIDDING'
-  const seats = roomState.seats || {}
-  const baseVal = estimatePlayerValueLakh(player)
-
-  if (phase === 'RTM_AVAILABLE') {
-    const eligSeat = seats[rtm.eligibleTeam]
-    if (!eligSeat?.isAi) return null
-    const orig = Number(rtm.originalBidLakh) || 0
-    const check = validateRtmMatch(eligSeat, player, orig)
-    if (!check.ok) {
-      return { action: 'decline_rtm', aiFranchise: rtm.eligibleTeam }
-    }
-    const loyaltyCap = Math.round(baseVal * 1.15)
-    const shouldUse = orig <= loyaltyCap
-    return {
-      action: shouldUse ? 'use_rtm' : 'decline_rtm',
-      aiFranchise: rtm.eligibleTeam,
-    }
-  }
-
-  if (phase === 'FINAL_BIDDER_CHANCE') {
-    const hbSeat = seats[rtm.highestBidder]
-    if (!hbSeat?.isAi) return null
-    const orig = Number(rtm.originalBidLakh) || 0
-    const maxSafe = getMaxSafeBidLakh(hbSeat)
-    const target = Math.min(maxSafe, Math.round(baseVal * 1.1))
-    let revised = orig
-    if (target > orig) {
-      const bump = Math.min(200, Math.max(25, target - orig))
-      const rawNext = orig + bump
-      revised = rawNext >= 100 ? Math.floor(rawNext / 25) * 25 : Math.floor(rawNext / 5) * 5
-      if (revised < orig || revised > maxSafe) revised = orig
-    }
-    return {
-      action: 'submit_final_bid',
-      revisedBidLakh: revised,
-      aiFranchise: rtm.highestBidder,
-    }
-  }
-
-  if (phase === 'FINAL_RTM_DECISION') {
-    const eligSeat = seats[rtm.eligibleTeam]
-    if (!eligSeat?.isAi) return null
-    const rev = Number(rtm.revisedBidLakh ?? rtm.originalBidLakh) || 0
-    const check = validateRtmMatch(eligSeat, player, rev)
-    const loyaltyCap = Math.round(baseVal * 1.2)
-    return {
-      action: check.ok && rev <= loyaltyCap ? 'match_rtm' : 'decline_final_rtm',
-      aiFranchise: rtm.eligibleTeam,
-    }
-  }
-
-  return null
 }
 
 export function formatRelativeTime(tsMs, nowMs = Date.now()) {

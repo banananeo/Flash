@@ -1,12 +1,13 @@
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { getNews, fetchEspnStory } from './api/_news.js'
 import { extractArticle, assertPublicHttpUrl, fetchSafePublicHtml } from './api/_extract.js'
 import { fetchEspnLiveMatches, fetchEspnMatchDetail, fetchEspnCricketPreview } from './api/_cricket.js'
 import { fetchEspnFootballMatches, fetchEspnFootballDetail, fetchEspnFootballPreview, fetchEspnFootballStandings, sanitizeDateParam, sanitizeLeagueParam } from './api/_football.js'
 import f1StandingsHandler from './api/f1standings.js'
 import widgetScoresHandler from './api/widget-scores.js'
+import auctionAiHandler from './api/auction-ai.js'
 
 // Dev-only parity for Vercel's api/article.js
 function articleDevMiddleware() {
@@ -316,8 +317,56 @@ function widgetScoresDevMiddleware() {
   }
 }
 
-export default defineConfig(() => {
+// Dev-only parity for api/auction-ai.js (Google AI Studio Hybrid IPL Auction AI)
+function auctionAiDevMiddleware() {
   return {
+    name: 'auction-ai-dev-middleware',
+    configureServer(server) {
+      server.middlewares.use('/api/auction-ai', async (req, res) => {
+        const fakeRes = {
+          setHeader: (k, v) => res.setHeader(k, v),
+          status: (code) => {
+            res.statusCode = code
+            return fakeRes
+          },
+          json: (obj) => {
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify(obj))
+            return fakeRes
+          },
+          send: (body) => {
+            res.end(body)
+            return fakeRes
+          },
+          end: (body) => {
+            res.end(body)
+            return fakeRes
+          },
+        }
+        try {
+          await auctionAiHandler(req, fakeRes)
+        } catch (e) {
+          res.statusCode = 200
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ provider: 'fallback', reason: e?.message || 'dev_error' }))
+        }
+      })
+    },
+  }
+}
+
+export default defineConfig(({ mode }) => {
+  // Load server-only env vars (like GEMINI_API_KEY) into dev Node process without exposing them to client
+  const serverEnv = loadEnv(mode, process.cwd(), '')
+  if (serverEnv.GEMINI_API_KEY && !process.env.GEMINI_API_KEY) {
+    process.env.GEMINI_API_KEY = serverEnv.GEMINI_API_KEY
+  }
+  if (serverEnv.GEMINI_MODEL && !process.env.GEMINI_MODEL) {
+    process.env.GEMINI_MODEL = serverEnv.GEMINI_MODEL
+  }
+
+  return {
+    envPrefix: ['VITE_', 'SUPABASE_URL', 'SUPABASE_ANON_KEY'],
     plugins: [
       react(),
       articleDevMiddleware(),
@@ -327,6 +376,7 @@ export default defineConfig(() => {
       previewDevMiddleware(),
       f1StandingsDevMiddleware(),
       widgetScoresDevMiddleware(),
+      auctionAiDevMiddleware(),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [

@@ -14,11 +14,15 @@ import {
 } from '../data/ipl2027AuctionPlayers'
 import { buildAiRetentionsForRoom } from '../data/ipl2027OfficialRetentions'
 import {
-  decideAiRtmAction,
   getEffectiveAuctionPool,
   getNextBidLakh,
-  pickAiBidder,
 } from '../lib/auctionEngine'
+import {
+  buildGeminiLotPayload,
+  buildGeminiRtmPayload,
+  decideAiRtmAction,
+  pickAiBidder,
+} from '../lib/auctionAi'
 
 let activeChannel = null
 let activeChannelSubscribed = false
@@ -26,6 +30,76 @@ let activeRoomCodeSub = ''
 let resolvingLotKey = ''
 let aiTickTimer = null
 let expiryTickTimer = null
+
+// Hybrid Gemini AI client cache & circuit breaker (driver-only, cleared on room leave)
+const geminiLotPlans = new Map() // lotKey -> { status: 'pending'|'done', ceilings: null|Record<string,number> }
+const geminiRtmPlans = new Map() // rtmKey -> { status: 'pending'|'done', decision: null|object }
+let geminiCooldownUntilMs = 0
+let lastAiActionGateKey = ''
+
+async function callAuctionAiEndpoint(payload, timeoutMs = 2600) {
+  if (!payload || Date.now() < geminiCooldownUntilMs) return null
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    const res = await fetch('/api/auction-ai', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    if (!res.ok) return null
+    const data = await res.json()
+    if (data?.provider === 'fallback') {
+      if (data.reason === 'not_configured') {
+        geminiCooldownUntilMs = Date.now() + 5 * 60_000
+      } else if (data.reason === 'rate_limited') {
+        geminiCooldownUntilMs = Date.now() + 60_000
+      }
+      return null
+    }
+    return data
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function prefetchGeminiLotPlan(lotKey, roomState, player, remainingPool) {
+  if (!lotKey || geminiLotPlans.has(lotKey) || Date.now() < geminiCooldownUntilMs) return
+  const payload = buildGeminiLotPayload(roomState, player, remainingPool)
+  if (!payload) return
+  geminiLotPlans.set(lotKey, { status: 'pending', ceilings: null })
+  // Keep cache bounded
+  if (geminiLotPlans.size > 16) {
+    const oldest = geminiLotPlans.keys().next().value
+    if (oldest) geminiLotPlans.delete(oldest)
+  }
+  callAuctionAiEndpoint(payload, 2600).then((data) => {
+    geminiLotPlans.set(lotKey, {
+      status: 'done',
+      ceilings: data?.provider === 'gemini' && data.ceilings ? data.ceilings : null,
+    })
+  })
+}
+
+function prefetchGeminiRtmDecision(rtmKey, roomState, player, remainingPool) {
+  if (!rtmKey || geminiRtmPlans.has(rtmKey) || Date.now() < geminiCooldownUntilMs) return
+  const payload = buildGeminiRtmPayload(roomState, player, remainingPool)
+  if (!payload) return
+  geminiRtmPlans.set(rtmKey, { status: 'pending', decision: null })
+  if (geminiRtmPlans.size > 16) {
+    const oldest = geminiRtmPlans.keys().next().value
+    if (oldest) geminiRtmPlans.delete(oldest)
+  }
+  callAuctionAiEndpoint(payload, 2400).then((data) => {
+    geminiRtmPlans.set(rtmKey, {
+      status: 'done',
+      decision: data?.provider === 'gemini' && data.decision ? data.decision : null,
+    })
+  })
+}
 
 function mapRpcError(err) {
   const msg = String(err?.message || err || '')
@@ -97,6 +171,9 @@ function cleanupSubscriptions() {
   activeChannelSubscribed = false
   activeRoomCodeSub = ''
   resolvingLotKey = ''
+  lastAiActionGateKey = ''
+  geminiLotPlans.clear()
+  geminiRtmPlans.clear()
 }
 
 function syncRoomUrl(code) {
@@ -214,9 +291,8 @@ export const useAuctionStore = create((set, get) => {
       }
     }, 350)
 
-    // 2. AI rival bidder & AI RTM heartbeat (driver-only, human-friendly pacing)
+    // 2. Hybrid AI rival bidder & RTM controller (driver-only, dynamic human-like pacing)
     const runAiLoop = () => {
-      const delay = 1750 + Math.floor(Math.random() * 900)
       aiTickTimer = setTimeout(async () => {
         const state = get()
         const room = state.room
@@ -225,30 +301,73 @@ export const useAuctionStore = create((set, get) => {
           const lot = room.state?.currentLot
           if (lot?.playerId && lot?.expiresAtMs) {
             const nowServer = Date.now() + state.clockOffsetMs
+            const totalClockMs = (Number(room.state?.bidClockSec) || 15) * 1000
             const remMs = Number(lot.expiresAtMs) - nowServer
+            const elapsedMs = Math.max(0, totalClockMs - remMs)
             const phase = lot.phase || 'NORMAL_BIDDING'
             const player = IPL_2027_PLAYER_BY_ID.get(lot.playerId)
 
-            if (phase === 'NORMAL_BIDDING') {
-              // Wait ~1.6s after lot open/bid so humans always have crisp priority
-              if (remMs > 1800 && remMs < 13400) {
-                const decision = pickAiBidder(room.state, player, lot.lotNumber)
-                if (decision) {
-                  try {
-                    await state.placeBid({ aiFranchise: decision.franchise, silent: true })
-                  } catch {
-                    /* ignore race conflicts */
+            if (player) {
+              const effectivePool = getEffectiveAuctionPool(room.state, IPL_2027_AUCTION_PLAYERS)
+              const remainingPool = effectivePool.slice(Number(lot.lotNumber) || 1)
+              const lotKey = `${room.code}:${lot.lotNumber}`
+
+              if (phase === 'NORMAL_BIDDING') {
+                // Trigger once-per-lot Gemini strategy analysis immediately when lot opens
+                prefetchGeminiLotPlan(lotKey, room.state, player, remainingPool)
+
+                if (remMs > 1800 && elapsedMs >= 1050) {
+                  const cached = geminiLotPlans.get(lotKey)
+                  // Allow brief window for Gemini opening-lot plan to arrive while still in early clock
+                  const waitingForGemini = cached?.status === 'pending' && elapsedMs < 2450
+                  if (!waitingForGemini) {
+                    const decision = pickAiBidder(room.state, player, lot.lotNumber, {
+                      remainingPool,
+                      geminiCeilings: cached?.ceilings || null,
+                    })
+                    if (decision) {
+                      const targetElapsed = Math.max(
+                        1100,
+                        Math.min(totalClockMs - 2200, decision.delayMs || 1800),
+                      )
+                      const gateKey = `${lotKey}:b${lot.bidCount || 0}`
+                      if (elapsedMs >= targetElapsed && lastAiActionGateKey !== gateKey) {
+                        lastAiActionGateKey = gateKey
+                        try {
+                          await state.placeBid({ aiFranchise: decision.franchise, silent: true })
+                        } catch {
+                          /* ignore race conflicts */
+                        }
+                      }
+                    }
                   }
                 }
-              }
-            } else if (remMs > 1200 && remMs < 13400) {
-              // Handle AI decisions during RTM_AVAILABLE / FINAL_BIDDER_CHANCE / FINAL_RTM_DECISION
-              const rtmDecision = decideAiRtmAction(room.state, player)
-              if (rtmDecision) {
-                try {
-                  await state.performRtmAction({ ...rtmDecision, silent: true })
-                } catch {
-                  /* ignore race conflicts */
+              } else if (remMs > 1200) {
+                // RTM_AVAILABLE / FINAL_BIDDER_CHANCE / FINAL_RTM_DECISION
+                const rtmKey = `${lotKey}:${phase}`
+                prefetchGeminiRtmDecision(rtmKey, room.state, player, remainingPool)
+
+                const cachedRtm = geminiRtmPlans.get(rtmKey)
+                const waitingForGeminiRtm = cachedRtm?.status === 'pending' && elapsedMs < 2600
+                if (!waitingForGeminiRtm) {
+                  const rtmDecision = decideAiRtmAction(room.state, player, {
+                    remainingPool,
+                    geminiRtm: cachedRtm?.decision || null,
+                  })
+                  if (rtmDecision) {
+                    const targetElapsed = Math.max(
+                      1600,
+                      Math.min(totalClockMs - 2000, rtmDecision.delayMs || 2600),
+                    )
+                    if (elapsedMs >= targetElapsed && lastAiActionGateKey !== rtmKey) {
+                      lastAiActionGateKey = rtmKey
+                      try {
+                        await state.performRtmAction({ ...rtmDecision, silent: true })
+                      } catch {
+                        /* ignore race conflicts */
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -257,7 +376,7 @@ export const useAuctionStore = create((set, get) => {
         if (activeRoomCodeSub === room.code) {
           runAiLoop()
         }
-      }, delay)
+      }, 360)
     }
     runAiLoop()
   }
@@ -428,7 +547,7 @@ export const useAuctionStore = create((set, get) => {
     // Screen 01 -> 02 -> 03: Host a new room
     createRoom: async ({ roomName, displayName }) => {
       if (!isSupabaseConfigured || !supabase) {
-        set({ error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.' })
+        set({ error: 'Supabase is not configured. Add SUPABASE_URL and SUPABASE_ANON_KEY.' })
         return false
       }
       const cleanDisplay = String(displayName ?? get().displayName ?? '').trim()
@@ -520,7 +639,7 @@ export const useAuctionStore = create((set, get) => {
     // Screen 01 -> 02 -> (03 / 04 / 05 / 06): Join or reconnect via 6-char room code
     joinRoom: async ({ code, displayName, silentSplash = false }) => {
       if (!isSupabaseConfigured || !supabase) {
-        set({ error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.' })
+        set({ error: 'Supabase is not configured. Add SUPABASE_URL and SUPABASE_ANON_KEY.' })
         return false
       }
       const cleanCode = String(code || '').trim().toUpperCase()
