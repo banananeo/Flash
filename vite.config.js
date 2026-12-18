@@ -4,7 +4,8 @@ import { defineConfig, loadEnv } from 'vite'
 import { getNews, fetchEspnStory } from './api/_news.js'
 import { extractArticle, assertPublicHttpUrl, fetchSafePublicHtml } from './api/_extract.js'
 import { fetchEspnLiveMatches, fetchEspnMatchDetail, fetchEspnCricketPreview } from './api/_cricket.js'
-import { fetchEspnFootballMatches, fetchEspnFootballDetail, fetchEspnFootballPreview, fetchEspnFootballStandings, sanitizeDateParam, sanitizeLeagueParam } from './api/_football.js'
+import { fetchEspnFootballPreview } from './api/_football.js'
+import footballHandler from './api/football.js'
 import f1StandingsHandler from './api/f1standings.js'
 import widgetScoresHandler from './api/widget-scores.js'
 import auctionAiHandler from './api/auction-ai.js'
@@ -91,57 +92,53 @@ function cricketDevMiddleware() {
   }
 }
 
-// Dev-only parity for api/football/live.js + api/football/detail.js (ESPN Soccer, no key)
+// Dev-only parity for api/football.js (ESPN Soccer, no key)
 function footballDevMiddleware() {
   return {
     name: 'football-dev-middleware',
     configureServer(server) {
-      server.middlewares.use('/api/football', async (req, res, next) => {
-        const send = (status, obj) => {
-          res.statusCode = status
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify(obj))
+      server.middlewares.use('/api/football', async (req, res) => {
+        const u = new URL(req.url || '/', 'http://localhost')
+        const pathname = u.pathname || '/'
+        if (!u.searchParams.has('kind')) {
+          if (pathname === '/detail') u.searchParams.set('kind', 'detail')
+          else if (pathname === '/standings') u.searchParams.set('kind', 'standings')
+          else if (pathname === '/live' || pathname === '/fixtures' || pathname === '/') {
+            u.searchParams.set('kind', 'live')
+          }
+        }
+        const fakeReq = {
+          method: req.method,
+          headers: req.headers,
+          url: `/api/football${u.search}`,
+          query: Object.fromEntries(u.searchParams.entries()),
+        }
+        const fakeRes = {
+          setHeader: (k, v) => res.setHeader(k, v),
+          status: (code) => {
+            res.statusCode = code
+            return fakeRes
+          },
+          json: (obj) => {
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify(obj))
+            return fakeRes
+          },
+          send: (body) => {
+            res.end(body)
+            return fakeRes
+          },
+          end: (body) => {
+            res.end(body)
+            return fakeRes
+          },
         }
         try {
-          const u = new URL(req.url, 'http://localhost')
-          const pathname = u.pathname || '/'
-          if (pathname === '/live' || pathname === '/' || pathname === '/fixtures') {
-            const date = sanitizeDateParam(u.searchParams.get('date'))
-            const league = sanitizeLeagueParam(u.searchParams.get('league') || u.searchParams.get('leagueSlug'))
-            const up = u.searchParams.get('upcoming')
-            const upcoming = up == null ? !date : up === '1' || up === 'true'
-            const matches = await fetchEspnFootballMatches(date, { upcoming, league })
-            res.setHeader('Cache-Control', u.searchParams.has('t') ? 'no-store' : 's-maxage=30, stale-while-revalidate=30')
-            send(200, { provider: 'espn', date: date || 'today', ...(league ? { league } : {}), matches })
-            return
-          }
-          if (pathname === '/detail') {
-            const id = u.searchParams.get('id') || u.searchParams.get('fixture') || ''
-            const league = u.searchParams.get('league') || u.searchParams.get('leagueSlug') || ''
-            if (!id) {
-              send(400, { error: 'Missing ?id= ESPN football event id' })
-              return
-            }
-            const detail = await fetchEspnFootballDetail(id, league)
-            res.setHeader('Cache-Control', u.searchParams.has('t') ? 'no-store' : 's-maxage=30, stale-while-revalidate=30')
-            send(200, detail)
-            return
-          }
-          if (pathname === '/standings') {
-            const league =
-              sanitizeLeagueParam(u.searchParams.get('league') || u.searchParams.get('leagueSlug')) ||
-              'eng.1'
-            const standings = await fetchEspnFootballStandings(league)
-            res.setHeader(
-              'Cache-Control',
-              u.searchParams.has('t') ? 'no-store' : 's-maxage=120, stale-while-revalidate=300',
-            )
-            send(200, standings)
-            return
-          }
-          next()
+          await footballHandler(fakeReq, fakeRes)
         } catch (e) {
-          send(e?.status || 502, { error: e?.message || 'ESPN Football failed' })
+          res.statusCode = 502
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: e?.message || 'ESPN Football failed' }))
         }
       })
     },
@@ -470,7 +467,7 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: /\/api\/football\/.*/i,
+              urlPattern: /\/api\/football.*/i,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'espn-football',

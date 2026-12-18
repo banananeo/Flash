@@ -1,5 +1,5 @@
 // Football public JSON -> normalized Match & Match Centre shapes.
-// Same-origin proxy: /api/football/live[?date=YYYYMMDD] + /api/football/detail?id=...&league=...
+// Same-origin proxy: /api/football?kind=live|detail|standings
 import { fetchWithTimeout, pruneLocalCache } from './safeUrl'
 
 const CACHE_MS = 60 * 1000
@@ -40,15 +40,14 @@ export async function fetchFootballLive(dateStr = '', { force = false, league = 
   }
 
   const job = (async () => {
-    const params = new URLSearchParams()
+    const params = new URLSearchParams({ kind: 'live' })
     if (cleanDate) params.set('date', cleanDate)
     if (cleanLeague) params.set('league', cleanLeague)
     if (force) params.set('t', String(Date.now()))
-    const qs = params.toString() ? `?${params}` : ''
     let res
     try {
       res = await fetchWithTimeout(
-        `/api/football/live${qs}`,
+        `/api/football?${params}`,
         force ? { cache: 'no-store' } : {},
         12000,
       )
@@ -88,14 +87,14 @@ export async function fetchFootballLive(dateStr = '', { force = false, league = 
 // Match Centre detail: { header, stats[], latestMoment, lineups: { home, away }, events[] }
 export async function fetchFootballDetail(eventId, leagueSlug = '', { force = false } = {}) {
   const rawId = String(eventId || '').replace(/^fb-/, '')
-  const params = new URLSearchParams({ id: rawId })
+  const params = new URLSearchParams({ kind: 'detail', id: rawId })
   if (leagueSlug) params.set('league', String(leagueSlug))
   if (force) params.set('t', String(Date.now()))
 
   let res
   try {
     res = await fetchWithTimeout(
-      `/api/football/detail?${params}`,
+      `/api/football?${params}`,
       force ? { cache: 'no-store' } : {},
       12000,
     )
@@ -130,13 +129,13 @@ export async function fetchFootballStandings(leagueSlug = 'eng.1', { force = fal
   }
 
   const job = (async () => {
-    const params = new URLSearchParams({ league: cleanLeague })
+    const params = new URLSearchParams({ kind: 'standings', league: cleanLeague })
     if (force) params.set('t', String(Date.now()))
 
     let res
     try {
       res = await fetchWithTimeout(
-        `/api/football/standings?${params}`,
+        `/api/football?${params}`,
         force ? { cache: 'no-store' } : {},
         12000,
       )
