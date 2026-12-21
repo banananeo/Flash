@@ -51,9 +51,35 @@ export default function AuctionSection() {
   const displayName = useAuctionStore((s) => s.displayName)
   const setActiveAuctionRoomCode = useScoreStore((s) => s.setActiveAuctionRoomCode)
 
-  const [initialUrlCode] = useState(readUrlRoomCode)
+  const [initialUrlCode, setInitialUrlCode] = useState(readUrlRoomCode)
   const [sharedXI, setSharedXI] = useState(readSharedPlayingXI)
   const attemptedAutoJoinRef = useRef(false)
+
+  // Listen for native Android deep links (`appUrlOpen`) and Back-button XI dismiss events
+  useEffect(() => {
+    const onDeepLink = () => {
+      const nextXi = readSharedPlayingXI()
+      if (nextXi) {
+        setSharedXI(nextXi)
+        return
+      }
+      const nextCode = readUrlRoomCode()
+      if (nextCode) {
+        attemptedAutoJoinRef.current = false
+        setInitialUrlCode(nextCode)
+      }
+    }
+    const onDismissXi = () => {
+      clearSharedXiParam()
+      setSharedXI(null)
+    }
+    window.addEventListener('flash:deeplink', onDeepLink)
+    window.addEventListener('flash:dismiss-xi', onDismissXi)
+    return () => {
+      window.removeEventListener('flash:deeplink', onDeepLink)
+      window.removeEventListener('flash:dismiss-xi', onDismissXi)
+    }
+  }, [])
 
   // Reset scroll to top on every phase transition (e.g., scrolling 25 players in Retain -> Ready Lobby)
   useEffect(() => {

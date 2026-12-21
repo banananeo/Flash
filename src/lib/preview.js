@@ -1,3 +1,4 @@
+import { apiUrl } from './platform'
 import { fetchWithTimeout } from './safeUrl'
 
 export async function fetchMatchPreview(match) {
@@ -15,7 +16,7 @@ export async function fetchMatchPreview(match) {
 
   let response
   try {
-    response = await fetchWithTimeout(`/api/preview?${params}`, {}, 12000)
+    response = await fetchWithTimeout(apiUrl(`/api/preview?${params}`), {}, 12000)
   } catch (error) {
     if (error?.name === 'AbortError') throw new Error('Match context timed out')
     if (error instanceof TypeError) throw new Error('Match context unavailable — check your connection')

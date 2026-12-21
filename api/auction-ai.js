@@ -34,8 +34,10 @@ function checkRateLimit(req) {
 }
 
 function normalizeOrigin(origin = '') {
+  const raw = String(origin || '').trim()
+  if (/^capacitor:\/\/localhost\/?$/i.test(raw)) return 'capacitor://localhost'
   try {
-    const u = new URL(origin)
+    const u = new URL(raw)
     return `${u.protocol}//${u.host}`.toLowerCase()
   } catch {
     return ''
@@ -46,6 +48,7 @@ function isAllowedOrigin(req, origin) {
   if (!origin) return true // Same-origin server/direct requests may omit Origin
   const norm = normalizeOrigin(origin)
   if (!norm) return false
+  if (norm === 'capacitor://localhost') return true
   try {
     const u = new URL(norm)
     const reqHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').toLowerCase()
@@ -203,13 +206,13 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
 
+  res.setHeader('Vary', 'Origin')
   const origin = req?.headers?.origin || ''
   if (origin && !isAllowedOrigin(req, origin)) {
     return res.status(403).json({ error: 'Forbidden origin' })
   }
   if (origin) {
     res.setHeader('Access-Control-Allow-Origin', normalizeOrigin(origin))
-    res.setHeader('Vary', 'Origin')
   }
 
   if (req.method === 'OPTIONS') {

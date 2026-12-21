@@ -8,6 +8,7 @@ import {
   getRtmAllowance,
   getSeatRtmRemaining,
 } from '../../lib/auctionEngine'
+import { isNativeApp, publicShareUrl, shareNativeOrWeb } from '../../lib/platform'
 import { useAuctionStore } from '../../store/useAuctionStore'
 
 export default function AuctionReadyLobby() {
@@ -53,8 +54,21 @@ export default function AuctionReadyLobby() {
 
   const handleCopyCode = async () => {
     if (!room?.code) return
-    const inviteUrl = `${window.location.origin}/?view=auction&room=${room.code}`
+    const inviteUrl = publicShareUrl(`/?view=auction&room=${room.code}`)
     const text = `Join my Flash IPL Auction room "${room.name}" — Code: ${room.code}\n${inviteUrl}`
+    if (isNativeApp()) {
+      try {
+        await shareNativeOrWeb({
+          title: `Flash IPL Auction — ${room.name || room.code}`,
+          text,
+        })
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2200)
+        return
+      } catch {
+        // Fall back to clipboard if user cancelled or share unavailable
+      }
+    }
     try {
       await navigator.clipboard.writeText(text)
     } catch {

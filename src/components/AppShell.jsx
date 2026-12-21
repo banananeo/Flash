@@ -333,7 +333,7 @@ export function TopBar() {
         {striking ? <LightningStrikeOverlay key={strikeId} strikeId={strikeId} /> : null}
       </AnimatePresence>
 
-      <header className="sticky top-0 z-30 border-b border-hairline/80 bg-paper/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-hairline/80 bg-paper/95 pt-[var(--safe-top)] backdrop-blur-md">
         {/* Desktop Top Bar */}
         <div className="mx-auto hidden h-[68px] max-w-[1120px] items-center justify-between px-10 lg:flex">
           <motion.button
@@ -434,7 +434,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Bottom navigation"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-[max(14px,calc(env(safe-area-inset-bottom)+8px))] lg:hidden"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-[max(14px,calc(var(--safe-bottom)+8px))] lg:hidden"
     >
       <div className="ios-glass-capsule pointer-events-auto grid w-full max-w-[370px] grid-cols-4 items-center gap-1 rounded-full p-1.5 sm:max-w-[392px]">
         {NAV_ITEMS.map((item) => {

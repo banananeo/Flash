@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { MOCK_FOOTBALL, MOCK_CRICKET } from '../data/mockScores'
 import { fetchFootballLive } from '../lib/football'
 import { fetchCricketLive } from '../lib/cricket'
+import { syncNativeWidgets } from '../lib/platform'
 
 let scoreSeq = 0
 
@@ -299,6 +300,7 @@ export const useScoreStore = create((set, get) => ({
       : [...current, String(teamName).trim()]
     set({ favTeams: next })
     saveJSON('flash-favs-v1', next)
+    syncNativeWidgets({ favTeams: next, favLeagues: get().favLeagues || [] })
   },
 
   toggleFavLeague: (leagueName) => {
@@ -311,12 +313,14 @@ export const useScoreStore = create((set, get) => ({
       : [...current, String(leagueName).trim()]
     set({ favLeagues: next })
     saveJSON('flash-fav-leagues-v1', next)
+    syncNativeWidgets({ favTeams: get().favTeams || [], favLeagues: next })
   },
 
   clearSelections: () => {
     set({ favTeams: [], favLeagues: [], activeLeague: 'all' })
     saveJSON('flash-favs-v1', [])
     saveJSON('flash-fav-leagues-v1', [])
+    syncNativeWidgets({ favTeams: [], favLeagues: [] })
   },
 
   setSport: (sport) => {

@@ -2,8 +2,10 @@
 // Leading `_` = helper module, not counted as a Vercel serverless function.
 
 function normalizeOrigin(origin = '') {
+  const raw = String(origin || '').trim();
+  if (/^capacitor:\/\/localhost\/?$/i.test(raw)) return 'capacitor://localhost';
   try {
-    const u = new URL(origin);
+    const u = new URL(raw);
     return `${u.protocol}//${u.host}`.toLowerCase();
   } catch {
     return '';
@@ -14,11 +16,12 @@ function isAllowedOrigin(req, origin) {
   if (!origin) return false;
   const norm = normalizeOrigin(origin);
   if (!norm) return false;
+  if (norm === 'capacitor://localhost') return true;
   try {
     const u = new URL(norm);
     const reqHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').toLowerCase();
     if (reqHost && u.host.toLowerCase() === reqHost) return true;
-    // Allow local dev origins
+    // Allow local dev & native Android Capacitor WebView origins (https://localhost)
     if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true;
   } catch {
     return false;
@@ -40,9 +43,13 @@ export function applyApiSecurity(req, res, { allowCrossOrigin = false } = {}) {
   const origin = req?.headers?.origin || '';
   if (allowCrossOrigin) {
     res.setHeader('Access-Control-Allow-Origin', '*');
-  } else if (isAllowedOrigin(req, origin)) {
-    res.setHeader('Access-Control-Allow-Origin', normalizeOrigin(origin));
+  } else {
+    // Always emit Vary: Origin so Vercel Edge cache never serves a headerless same-origin
+    // response to cross-origin Native Android requests (`Origin: https://localhost`).
     res.setHeader('Vary', 'Origin');
+    if (isAllowedOrigin(req, origin)) {
+      res.setHeader('Access-Control-Allow-Origin', normalizeOrigin(origin));
+    }
   }
 
   if (req.method === 'OPTIONS') {

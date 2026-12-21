@@ -20,6 +20,7 @@ import {
   PLAYING_XI_RULES,
   renderPlayingXiPosterBlob,
 } from '../../lib/playingXiShare'
+import { isNativeApp, publicShareUrl, shareNativePngBlob } from '../../lib/platform'
 import { useAuctionStore } from '../../store/useAuctionStore'
 import MobileActionDock from './MobileActionDock'
 import PlayerPortrait from './PlayerPortrait'
@@ -68,6 +69,24 @@ async function shareOrDownloadPoster({
     impactPlayer,
   })
   const filename = `${(franchise?.code || 'ipl').toLowerCase()}-playing-xi.png`
+  const safeShareUrl = shareUrl ? publicShareUrl(shareUrl) : publicShareUrl()
+  const shareTitle = `${franchise?.name || 'IPL'} — Playing XI`
+  const shareText = `${managerName}'s Playing XI from ${roomName || 'Flash IPL Auction'}${safeShareUrl ? `\n${safeShareUrl}` : ''}`
+
+  if (isNativeApp()) {
+    try {
+      const ok = await shareNativePngBlob({
+        blob,
+        fileName: filename,
+        title: shareTitle,
+        text: shareText,
+      })
+      if (ok) return 'shared'
+    } catch (err) {
+      if (/cancel/i.test(String(err?.message || ''))) return 'cancelled'
+    }
+  }
+
   const file = new File([blob], filename, { type: 'image/png' })
 
   if (
@@ -78,9 +97,9 @@ async function shareOrDownloadPoster({
   ) {
     try {
       await navigator.share({
-        title: `${franchise?.name || 'IPL'} — Playing XI`,
+        title: shareTitle,
         text: `${managerName}'s Playing XI from ${roomName || 'Flash IPL Auction'}`,
-        url: shareUrl,
+        url: safeShareUrl,
         files: [file],
       })
       return 'shared'
@@ -768,7 +787,8 @@ function PlayingXIBuilder({ room, myFranchiseCode }) {
                 onClick={handleShareOrDownloadCard}
                 className="flex items-center justify-center gap-1.5 rounded-full bg-sage-leader px-3.5 py-2.5 text-[12px] font-bold text-ink transition-colors hover:bg-sage-leader/80 disabled:opacity-45"
               >
-                {typeof navigator !== 'undefined' && typeof navigator.share === 'function' ? (
+                {(typeof navigator !== 'undefined' && typeof navigator.share === 'function') ||
+                isNativeApp() ? (
                   <Share2 size={14} />
                 ) : (
                   <Download size={14} />
@@ -1138,7 +1158,7 @@ export function SharedPlayingXIView({ sharedXI, onDismiss }) {
         captainId,
         viceCaptainId,
         impactPlayer: sharedXI.impactPlayer,
-        shareUrl: typeof window !== 'undefined' ? window.location.href : '',
+        shareUrl: publicShareUrl(),
       })
       if (result === 'shared') showToast('Shared ✓')
       else if (result === 'downloaded') showToast('PNG saved ✓')
@@ -1150,7 +1170,7 @@ export function SharedPlayingXIView({ sharedXI, onDismiss }) {
   }
 
   const handleCopyLink = async () => {
-    const ok = await copyTextToClipboard(window.location.href)
+    const ok = await copyTextToClipboard(publicShareUrl())
     showToast(ok ? 'Link copied ✓' : 'Could not copy')
   }
 

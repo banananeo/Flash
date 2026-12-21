@@ -1,5 +1,6 @@
 // Full-article client: fetches extracted body text via same-origin /api/article?url=
 // Bounded session-memory cache (max 40 articles) + timeout + in-flight deduplication.
+import { apiUrl } from './platform'
 import { fetchWithTimeout, safeHttpUrl, safeImageUrl } from './safeUrl'
 
 const MAX_CACHE_ENTRIES = 40
@@ -27,7 +28,7 @@ export async function fetchArticleText(rawUrl) {
   const job = (async () => {
     let res
     try {
-      res = await fetchWithTimeout(`/api/article?url=${encodeURIComponent(url)}`, {}, 12000)
+      res = await fetchWithTimeout(apiUrl(`/api/article?url=${encodeURIComponent(url)}`), {}, 12000)
     } catch (e) {
       if (e?.name === 'AbortError') {
         throw new Error('Publisher timed out — open the original instead')

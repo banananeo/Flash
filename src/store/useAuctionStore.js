@@ -23,6 +23,7 @@ import {
   decideAiRtmAction,
   pickAiBidder,
 } from '../lib/auctionAi'
+import { apiUrl } from '../lib/platform'
 
 let activeChannel = null
 let activeChannelSubscribed = false
@@ -42,7 +43,7 @@ async function callAuctionAiEndpoint(payload, timeoutMs = 2600) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
-    const res = await fetch('/api/auction-ai', {
+    const res = await fetch(apiUrl('/api/auction-ai'), {
       method: 'POST',
       signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },

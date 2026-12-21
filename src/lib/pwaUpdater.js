@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register'
+import { isNativeApp } from './platform'
 
 const RELOAD_GUARD_KEY = 'flash-deploy-reload-ts'
 const RELOAD_COOLDOWN_MS = 15_000
@@ -34,7 +35,7 @@ export function reloadOnceForUpdate() {
 let initialized = false
 
 export function initPwaUpdater() {
-  if (initialized || typeof window === 'undefined') return
+  if (initialized || typeof window === 'undefined' || isNativeApp()) return
   initialized = true
 
   // Recover automatically if a new Vercel deploy replaced lazy-loaded chunk hashes mid-session

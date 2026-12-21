@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { fetchArticleText } from '../lib/article'
+import { publicShareUrl, shareNativeOrWeb } from '../lib/platform'
 import { safeHttpUrl, safeImageUrl } from '../lib/safeUrl'
 import { categoryLabel } from '../data/mockNews'
 import backIcon from '../assets/icons/back.svg'
@@ -61,12 +62,10 @@ export default function ArticleModal({ article, onClose }) {
 
   const handleShare = async () => {
     if (!article) return
-    const shareUrl = safeHttpUrl(article.url) || window.location.href
+    const shareUrl = safeHttpUrl(article.url) || publicShareUrl()
     try {
-      if (navigator.share) {
-        await navigator.share({ title: article.title, url: shareUrl })
-        return
-      }
+      const res = await shareNativeOrWeb({ title: article.title, url: shareUrl })
+      if (res === 'shared') return
       await navigator.clipboard.writeText(shareUrl)
       setCopied(true)
       clearTimeout(copyTimerRef.current)
@@ -101,7 +100,7 @@ export default function ArticleModal({ article, onClose }) {
           aria-label={article.title}
         >
           {/* Sticky reader header (03 · Story reader) */}
-          <div className="sticky top-0 z-10 border-b border-hairline/70 bg-paper/95 backdrop-blur-sm">
+          <div className="sticky top-0 z-10 border-b border-hairline/70 bg-paper/95 pt-[var(--safe-top)] backdrop-blur-sm">
             <div className="mx-auto flex h-[60px] max-w-[680px] items-center justify-between px-6">
               <button
                 type="button"
@@ -132,7 +131,7 @@ export default function ArticleModal({ article, onClose }) {
             initial={{ y: 18, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={{ duration: 0.25 }}
-            className="mx-auto max-w-[680px] px-6 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-7"
+            className="mx-auto max-w-[680px] px-6 pb-[calc(5rem+var(--safe-bottom))] pt-7"
           >
             {copied && (
               <p className="mb-3 w-fit rounded-full bg-pulse px-3 py-1 text-[11px] font-bold text-ink">

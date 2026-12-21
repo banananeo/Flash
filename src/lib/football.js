@@ -1,5 +1,6 @@
 // Football public JSON -> normalized Match & Match Centre shapes.
 // Same-origin proxy: /api/football?kind=live|detail|standings
+import { apiUrl } from './platform'
 import { fetchWithTimeout, pruneLocalCache } from './safeUrl'
 
 const CACHE_MS = 60 * 1000
@@ -47,7 +48,7 @@ export async function fetchFootballLive(dateStr = '', { force = false, league = 
     let res
     try {
       res = await fetchWithTimeout(
-        `/api/football?${params}`,
+        apiUrl(`/api/football?${params}`),
         force ? { cache: 'no-store' } : {},
         12000,
       )
@@ -94,7 +95,7 @@ export async function fetchFootballDetail(eventId, leagueSlug = '', { force = fa
   let res
   try {
     res = await fetchWithTimeout(
-      `/api/football?${params}`,
+      apiUrl(`/api/football?${params}`),
       force ? { cache: 'no-store' } : {},
       12000,
     )
@@ -135,7 +136,7 @@ export async function fetchFootballStandings(leagueSlug = 'eng.1', { force = fal
     let res
     try {
       res = await fetchWithTimeout(
-        `/api/football?${params}`,
+        apiUrl(`/api/football?${params}`),
         force ? { cache: 'no-store' } : {},
         12000,
       )

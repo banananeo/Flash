@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flash</string>
+    <string name="title_activity_main">Flash</string>
+    <string name="package_name">com.sbrsh.flash</string>
+    <string name="custom_url_scheme">flash</string>
+    <string name="widget_live_scores_label">Flash · Live Scores</string>
+    <string name="widget_live_scores_desc">Live Football &amp; Cricket scores with followed-team priority and instant Match Centre access.</string>
+    <string name="widget_f1_label">Flash · Formula 1 Pit-Wall</string>
+    <string name="widget_f1_desc">Next Grand Prix session countdown and live Top-3 Pit-Wall telemetry.</string>
+    <string name="fgs_special_use_explanation">User-initiated real-time live sports match and Formula 1 session lock-screen score tracker that runs only while explicitly pinned by the user and stops automatically when the match finishes or the user taps Unpin.</string>
+</resources>

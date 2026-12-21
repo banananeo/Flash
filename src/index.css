@@ -5,6 +5,10 @@
 @layer base {
   :root {
     color-scheme: light;
+    --android-safe-top: 0px;
+    --android-safe-bottom: 0px;
+    --safe-top: max(env(safe-area-inset-top, 0px), var(--android-safe-top, 0px));
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom, 0px));
   }
 
   #root {
@@ -57,7 +61,10 @@
     scrollbar-width: none;
   }
   .pb-safe {
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    padding-bottom: max(12px, var(--safe-bottom));
+  }
+  .pt-safe {
+    padding-top: var(--safe-top);
   }
   .ios-glass-capsule {
     background: linear-gradient(

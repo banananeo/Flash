@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { RefreshCw } from 'lucide-react'
+import { Pin, RefreshCw } from 'lucide-react'
 import { useScoreStore } from '../../store/useScoreStore'
 import { FootballBoard, CricketBoard } from './Boards'
 import { fetchCricketDetail } from '../../lib/cricket'
 import { fetchFootballDetail } from '../../lib/football'
+import {
+  getNativeLiveActivityState,
+  isNativeAndroid,
+  publicShareUrl,
+  shareNativeOrWeb,
+  startNativeLiveActivity,
+  stopNativeLiveActivity,
+} from '../../lib/platform'
 import { fetchMatchPreview } from '../../lib/preview'
 import backIcon from '../../assets/icons/back.svg'
 import shareIcon from '../../assets/icons/share.svg'
@@ -19,6 +27,10 @@ export default function ScoreboardModal() {
   const [reqState, setReqState] = useState({ key: null, data: null, done: false })
   const [previewState, setPreviewState] = useState({ key: null, data: null, done: false, error: '' })
   const [copied, setCopied] = useState(false)
+  const [pinnedMatchId, setPinnedMatchId] = useState(null)
+  const [pinBusy, setPinBusy] = useState(false)
+  const nativeAndroid = isNativeAndroid()
+  const livePinned = Boolean(nativeAndroid && selected?.id && pinnedMatchId === selected.id)
   const panelRef = useRef(null)
   const lastFocus = useRef(null)
   const copyTimerRef = useRef(null)
@@ -168,15 +180,56 @@ export default function ScoreboardModal() {
     return unsub
   }, [])
 
+  useEffect(() => {
+    if (!nativeAndroid || !selected?.id) return undefined
+    let alive = true
+    getNativeLiveActivityState().then((st) => {
+      if (alive) setPinnedMatchId(st?.tracking ? st.id || null : null)
+    })
+    return () => {
+      alive = false
+    }
+  }, [nativeAndroid, selected?.id])
+
+  const handleTogglePinLive = async () => {
+    if (!nativeAndroid || !selected || pinBusy) return
+    setPinBusy(true)
+    try {
+      if (livePinned) {
+        await stopNativeLiveActivity()
+        setPinnedMatchId(null)
+      } else {
+        const teamAShort = selected.teamA?.short || selected.teamA?.name || 'Home'
+        const teamBShort = selected.teamB?.short || selected.teamB?.name || 'Away'
+        const scoreA = selected.teamA?.score ?? '–'
+        const scoreB = selected.teamB?.score ?? '–'
+        const res = await startNativeLiveActivity({
+          kind: selected.sport === 'cricket' ? 'cricket' : 'football',
+          id: selected.id,
+          rawId: String(selected.rawId || selected.id).replace(/^(fb|cr)-/, ''),
+          seriesId: String(selected.seriesId || ''),
+          leagueSlug: String(selected.leagueSlug || ''),
+          title: `${teamAShort} ${scoreA} · ${teamBShort} ${scoreB}`,
+          subtitle: `${selected.leagueName || selected.league || 'Live Match'}${selected.minute ? ` · ${selected.minute}` : ''}`,
+          shortText: `${teamAShort} ${scoreA}-${scoreB}`,
+          deepLink: `flash://open?view=scores&sport=${encodeURIComponent(selected.sport || 'football')}&match=${encodeURIComponent(selected.id)}`,
+        })
+        setPinnedMatchId(res?.tracking ? selected.id : null)
+      }
+    } catch {
+      // Permission denied or cancelled
+    } finally {
+      setPinBusy(false)
+    }
+  }
+
   const handleShare = async () => {
     if (!selected) return
     const title = `${selected.teamA?.name || ''} vs ${selected.teamB?.name || ''} — flash`
-    const url = window.location.href
+    const url = publicShareUrl()
     try {
-      if (navigator.share) {
-        await navigator.share({ title, url })
-        return
-      }
+      const res = await shareNativeOrWeb({ title, url })
+      if (res === 'shared') return
       await navigator.clipboard.writeText(url)
       setCopied(true)
       clearTimeout(copyTimerRef.current)
@@ -201,7 +254,7 @@ export default function ScoreboardModal() {
           className="fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-paper focus-visible:outline-none"
         >
           {/* Sticky Match Centre Header */}
-          <div className="sticky top-0 z-10 border-b border-hairline/70 bg-paper/95 backdrop-blur-sm">
+          <div className="sticky top-0 z-10 border-b border-hairline/70 bg-paper/95 pt-[var(--safe-top)] backdrop-blur-sm">
             <div className="mx-auto flex h-[60px] max-w-[680px] items-center justify-between px-6">
               <button
                 type="button"
@@ -217,6 +270,22 @@ export default function ScoreboardModal() {
               </span>
 
               <div className="flex items-center gap-1.5">
+                {nativeAndroid && !selected?.isIplArchive && selected?.status !== 'finished' && (
+                  <button
+                    type="button"
+                    onClick={handleTogglePinLive}
+                    disabled={pinBusy}
+                    title={livePinned ? 'Unpin live tracker from lock screen' : 'Pin live score to lock screen'}
+                    className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition-colors disabled:opacity-60 ${
+                      livePinned
+                        ? 'bg-sage-leader text-brand-strong'
+                        : 'border border-hairline bg-white text-ink hover:bg-sage'
+                    }`}
+                  >
+                    <Pin size={12} className={livePinned ? 'fill-current' : ''} />
+                    <span>{livePinned ? 'Pinned' : 'Pin Live'}</span>
+                  </button>
+                )}
                 {!selected?.isIplArchive && (
                   <button
                     type="button"
@@ -245,7 +314,7 @@ export default function ScoreboardModal() {
             initial={{ y: 16, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={{ duration: 0.25 }}
-            className="mx-auto max-w-[680px] px-6 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6"
+            className="mx-auto max-w-[680px] px-6 pb-[calc(5rem+var(--safe-bottom))] pt-6"
           >
             {copied && (
               <p className="mx-auto mb-3 w-fit rounded-full bg-pulse px-3 py-1 text-[11px] font-bold text-ink">

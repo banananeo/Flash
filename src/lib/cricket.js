@@ -1,5 +1,6 @@
 // Cricket public JSON -> normalized Match & Scoreboard shapes.
 // Same-origin proxy: /api/cricket/live[?date=YYYYMMDD] + /api/cricket/detail?id=<matchId>&series=<seriesId>
+import { apiUrl } from './platform'
 import { fetchWithTimeout, pruneLocalCache } from './safeUrl'
 
 const CACHE_MS = 60 * 1000
@@ -44,7 +45,7 @@ export async function fetchCricketLive(dateStr = '', { force = false } = {}) {
     let res
     try {
       res = await fetchWithTimeout(
-        `/api/cricket/live${qs}`,
+        apiUrl(`/api/cricket/live${qs}`),
         force ? { cache: 'no-store' } : {},
         12000,
       )
@@ -116,7 +117,7 @@ export async function fetchCricketDetail(matchId, seriesId, { force = false } = 
   let res
   try {
     res = await fetchWithTimeout(
-      `/api/cricket/detail?${params}`,
+      apiUrl(`/api/cricket/detail?${params}`),
       force ? { cache: 'no-store' } : {},
       12000,
     )

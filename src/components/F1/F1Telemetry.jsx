@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Pause, Play, RefreshCw, Volume2 } from 'lucide-react'
+import { Pause, Pin, Play, RefreshCw, Volume2 } from 'lucide-react'
 import { useF1Store } from '../../store/useF1Store'
 import {
   countdownParts,
@@ -9,6 +9,12 @@ import {
   formatF1TimeIST,
   getTelemetryWeekendState,
 } from '../../lib/f1'
+import {
+  getNativeLiveActivityState,
+  isNativeAndroid,
+  startNativeLiveActivity,
+  stopNativeLiveActivity,
+} from '../../lib/platform'
 import { safeHttpUrl } from '../../lib/safeUrl'
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -134,6 +140,22 @@ export default function F1Telemetry() {
   const [subTab, setSubTab] = useState('timing') // timing | tyres | control
   const [playingId, setPlayingId] = useState(null)
   const audioRef = useRef(null)
+  const nativeAndroid = isNativeAndroid()
+  const activeCodeForPin = telemetry?.activeSession?.code || ''
+  const [f1PinnedKind, setF1PinnedKind] = useState(null)
+  const [f1PinBusy, setF1PinBusy] = useState(false)
+  const f1Pinned = Boolean(nativeAndroid && activeCodeForPin && f1PinnedKind === 'f1')
+
+  useEffect(() => {
+    if (!nativeAndroid || !activeCodeForPin) return undefined
+    let alive = true
+    getNativeLiveActivityState().then((st) => {
+      if (alive) setF1PinnedKind(st?.tracking ? st.kind || null : null)
+    })
+    return () => {
+      alive = false
+    }
+  }, [nativeAndroid, activeCodeForPin])
 
   useEffect(() => {
     const tick = () => {
@@ -404,6 +426,36 @@ export default function F1Telemetry() {
   const qualifyingParts = sessionMeta?.qualifyingParts || []
   const activeQualiPartNum = Number(sessionMeta?.sessionPart) || (active?.status === 'finished' ? 3 : 1)
   const fastestLapMeta = sessionMeta?.fastestLap || null
+  const f1TrackId = `f1-${active?.code || 'LIVE'}`
+
+  const handleToggleF1Pin = async () => {
+    if (!nativeAndroid || !active || f1PinBusy) return
+    setF1PinBusy(true)
+    try {
+      if (f1Pinned) {
+        await stopNativeLiveActivity()
+        setF1PinnedKind(null)
+      } else {
+        const leader = drivers[0]
+        const res = await startNativeLiveActivity({
+          kind: 'f1',
+          id: f1TrackId,
+          sessionCode: String(active.code || ''),
+          title: `${telemetry?.meetingName || 'Formula 1'} · ${active.name || 'Live'}`,
+          subtitle: leader
+            ? `P1 ${leader.acro} · ${lapCurrent ? `Lap ${lapCurrent}${lapTotal ? `/${lapTotal}` : ''}` : active.name}`
+            : 'Live Pit-Wall Telemetry',
+          shortText: leader ? `${lapCurrent ? `L${lapCurrent} ` : ''}${leader.acro}` : 'F1 LIVE',
+          deepLink: 'flash://open?view=f1',
+        })
+        setF1PinnedKind(res?.tracking ? 'f1' : null)
+      }
+    } catch {
+      // Ignore permission refusal
+    } finally {
+      setF1PinBusy(false)
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -424,18 +476,37 @@ export default function F1Telemetry() {
           </h2>
         </div>
 
-        <button
-          type="button"
-          onClick={() => fetchTelemetry(active?.code || '', { force: true })}
-          title="Sync live telemetry"
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-white px-3 text-[12px] font-semibold text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-sage"
-        >
-          <RefreshCw
-            size={12}
-            className={telemetryLoading || telemetrySyncing ? 'animate-spin text-brand-strong' : ''}
-          />
-          <span>{isLiveSession ? 'Live' : 'Sync'}</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {nativeAndroid && active && active.status !== 'upcoming' && (
+            <button
+              type="button"
+              onClick={handleToggleF1Pin}
+              disabled={f1PinBusy}
+              title={f1Pinned ? 'Unpin F1 session from lock screen' : 'Pin live F1 telemetry to lock screen'}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors disabled:opacity-60 ${
+                f1Pinned
+                  ? 'bg-sage-leader text-brand-strong'
+                  : 'border border-hairline bg-white text-ink hover:bg-sage'
+              }`}
+            >
+              <Pin size={12} className={f1Pinned ? 'fill-current' : ''} />
+              <span>{f1Pinned ? 'Pinned' : 'Pin Live'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => fetchTelemetry(active?.code || '', { force: true })}
+            title="Sync live telemetry"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-white px-3 text-[12px] font-semibold text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:bg-sage"
+          >
+            <RefreshCw
+              size={12}
+              className={telemetryLoading || telemetrySyncing ? 'animate-spin text-brand-strong' : ''}
+            />
+            <span>{isLiveSession ? 'Live' : 'Sync'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Weekend Session Pill Selector */}

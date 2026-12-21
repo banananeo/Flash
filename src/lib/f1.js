@@ -7,6 +7,8 @@
 // calls /api/f1standings?kind= — Vite proxy in dev, api/f1standings.js
 // (single file, query-routed) on Vercel. Never call api.jolpi.ca directly.
 
+import { apiUrl } from './platform'
+
 export class F1RateError extends Error { }
 export class F1HttpError extends Error {
   constructor(status, message) {
@@ -24,7 +26,7 @@ async function fetchSameOrigin(path, { timeoutMs = 15000 } = {}) {
     const t = setTimeout(() => ctl.abort(), timeoutMs)
     let res
     try {
-      res = await fetch(path, { signal: ctl.signal })
+      res = await fetch(apiUrl(path), { signal: ctl.signal })
     } catch (e) {
       if (e?.name === 'AbortError') throw new F1HttpError(0, 'F1 request timed out')
       throw new F1HttpError(0, 'Network blocked — check connection / ad-blocker / VPN')

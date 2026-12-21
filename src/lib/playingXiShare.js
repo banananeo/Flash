@@ -1,4 +1,5 @@
 import { formatPriceLakh } from './auctionEngine'
+import { publicShareUrl } from './platform'
 
 const ROLE_ORDER = {
   BAT: 1,
@@ -183,11 +184,7 @@ export function decodePlayingXiPayload(encoded) {
 
 export function buildPlayingXiShareUrl(payloadArgs) {
   const token = encodePlayingXiPayload(payloadArgs)
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'https://flash-live.vercel.app'
-  return `${origin}/?view=auction&xi=${token}`
+  return publicShareUrl(`/?view=auction&xi=${token}`)
 }
 
 export function formatPlayingXiText({

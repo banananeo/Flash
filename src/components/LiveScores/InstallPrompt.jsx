@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { X } from 'lucide-react'
+import { isNativeApp } from '../../lib/platform'
 
 // Captures beforeinstallprompt → quiet editorial install banner.
 export default function InstallPrompt() {
@@ -15,6 +16,7 @@ export default function InstallPrompt() {
   const [prompting, setPrompting] = useState(false)
 
   useEffect(() => {
+    if (isNativeApp()) return undefined
     const onPrompt = (e) => {
       e.preventDefault()
       setDeferred(e)
@@ -28,7 +30,7 @@ export default function InstallPrompt() {
     }
   }, [])
 
-  if (!deferred || dismissed) return null
+  if (isNativeApp() || !deferred || dismissed) return null
 
   const install = async () => {
     if (prompting) return
